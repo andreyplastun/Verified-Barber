@@ -1067,7 +1067,7 @@ function DashboardContent({clientsAllowed,note}:{clientsAllowed:boolean;note:str
             {achievements.rank != null && (
               <p className="text-sm text-muted-foreground" data-testid="text-rank">
                 Ты <span className="font-bold text-foreground">№{achievements.rank}</span> по количеству отзывов
-                {' '}({achievements.reviewCount}) из {achievements.totalRanked} мастеров.
+                {' '}({achievements.reviewCount}) из {achievements.totalRanked} специалистов.
               </p>
             )}
 
@@ -1248,7 +1248,7 @@ function DashboardContent({clientsAllowed,note}:{clientsAllowed:boolean;note:str
               data-testid="input-contact-phone"
             />
             <p className="text-xs text-muted-foreground">
-              Основной номер мастера для уведомлений сервиса и записи клиентов, если не указан другой способ записи.
+              Основной номер специалиста для уведомлений сервиса и записи клиентов, если не указан другой способ записи.
             </p>
           </div>
           <div className="space-y-2">
@@ -1612,7 +1612,7 @@ function DashboardContent({clientsAllowed,note}:{clientsAllowed:boolean;note:str
                 data-testid="input-altegio-company"
               />
               <p className="text-xs text-muted-foreground">
-                Лучше всего вставить <span className="font-medium text-foreground">«Ссылку сотрудника»</span> — она ведёт прямо к вам, и мы привяжем отзывы именно к вам (другие мастера салона не помешают). В Altegio: «Онлайн-запись» → «Ссылки для онлайн-записи» → «Новая ссылка» → «Ссылка сотрудника». Подойдёт и общая ссылка салона, и ID компании.
+                Лучше всего вставить <span className="font-medium text-foreground">«Ссылку сотрудника»</span> — она ведёт прямо к вам, и мы привяжем отзывы именно к вам (другие специалисты салона не помешают). В Altegio: «Онлайн-запись» → «Ссылки для онлайн-записи» → «Новая ссылка» → «Ссылка сотрудника». Подойдёт и общая ссылка салона, и ID компании.
               </p>
             </div>
             <Button

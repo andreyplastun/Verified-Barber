@@ -78,7 +78,7 @@ test("manual invitation cohort, dispatch, rate limits and current eligibility", 
       assert.match(text, /там уже 2 отзывов от ваших клиентов/);
       assert.match(
         text,
-        /https:\/\/www.rateus.kz\/login → «Мастер · WhatsApp»/,
+        /https:\/\/www.rateus.kz\/login → введите этот номер/,
       );
       return "provider-test-1";
     };

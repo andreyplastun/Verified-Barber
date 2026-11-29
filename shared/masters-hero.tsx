@@ -15,12 +15,12 @@ export function heroHref(search: string, fallback: Record<string,string | undefi
   for (const [key,value] of new URLSearchParams(search)) if (key.startsWith('utm_') || key === 'utm') q.append(key,value);
   for (const [field,value] of Object.entries(fallback)) if (value && !q.has(`utm_${field}`)) q.set(`utm_${field}`,value);
   q.set('placement','hero');
-  return '/create-profile?' + q;
+  return '/login?' + q;
 }
 
 export function MastersHero({href,onClick}: {href:string;onClick?:React.MouseEventHandler<HTMLAnchorElement>}) {
   return <section className="rm-hero"><style>{styles}</style>
-    <p className="rm-label">Rateus — для мастеров</p>
+    <p className="rm-label">Rateus — для специалистов</p>
     <h1>Отзывы твоих клиентов — твои.<br/>Не барбершопа.</h1>
     <p className="rm-sub">Клиент после визита оставляет отзыв тебе. Твой профиль, рейтинг и отзывы остаются с тобой, где бы ты ни работал.</p>
     <a className="rm-link" href={href} onClick={onClick} data-testid="button-master-cta-hero">Создать профиль бесплатно<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14m-7-7 7 7-7 7"/></svg></a>

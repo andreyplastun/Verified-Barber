@@ -10,7 +10,7 @@ test('only the public masters landing gets HTML and nonblocking styles',()=>{
   const html=mastersLandingHtml(shell,'/specialists/?utm_source=ig&utm_term=a%26b&utm_extra=%22%3E%3Cscript%3E&placement=evil&other=drop');
   assert.match(html,/<h1>Отзывы твоих клиентов/);assert.match(html,/media="print"/);
   const url=new URL(html.match(/<a[^>]+href="([^"]+)"/)![1].replaceAll('&amp;','&'),'https://rateus.kz');
-  assert.equal(url.pathname,'/create-profile');assert.deepEqual(Object.fromEntries(url.searchParams),{utm_source:'ig',utm_term:'a&b',utm_extra:'"><script>',placement:'hero'});
+  assert.equal(url.pathname,'/login');assert.deepEqual(Object.fromEntries(url.searchParams),{utm_source:'ig',utm_term:'a&b',utm_extra:'"><script>',placement:'hero'});
 });
 async function run(mount:boolean){
   const html=mastersLandingHtml(shell,'/specialists');const code=[...html.matchAll(/<script>(.*?)<\/script>/gs)].at(-1)![1];

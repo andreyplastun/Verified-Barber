@@ -46,3 +46,4 @@
 - [Merge checker false positives](merge-marker-check.md) — decorative equals-sign comment dividers can be mistaken for unresolved conflict markers.
 - [Supabase egress sources](supabase-egress-sources.md) — free 5 GB was burned by unbounded booking dumps (50 MB public list, 2 MB dashboard on focus); bound + gate PII.
 - [Background egress budget](supabase-egress-budget.md) — confirmed ~90% Shared Pooler; target ≤100 MB/day; compare full-day billing, not JSON estimates.
+- [Specialist code login](specialist-code-login.md) — every number gets a code; new numbers get a ticket for claim/create; admin-bound numbers map to existing accounts; /admin hidden.

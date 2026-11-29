@@ -6,7 +6,7 @@ import { prepareReviewMessage } from "./whatsapp";
 import {clientAccessRoutes} from "./master-access/client-access";
 import { enqueueInvite, inviteStates } from "./master-access/invites";
 import { MasterAccess, AccessError } from "./master-access/service";
-import { masterAccessRoutes } from "./master-access/routes";
+import { masterAccessRoutes, masterLoginPhoneAdminRoutes } from "./master-access/routes";
 import { providers as masterProviders } from "./master-access/providers";
 import { landingMetadataSchema } from "../shared/landing-analytics";
 import type { Express, Response } from "express";
@@ -545,6 +545,7 @@ export async function registerRoutes(
     const c=await storage.getClaimRequestById(id); if(c){const s=await storage.getSpecialist(c.specialistId);if(s)await notifyAdminNewClaim(c,s.name);}
   });
   masterAccessRoutes(app, masterAccess);
+  masterLoginPhoneAdminRoutes(app, masterAccess, async (uid) => (await storage.getUser(uid))?.role === "admin");
 
   // The new presence protocol is opt-in per booking, not a retrofit of old links.
   function sendManualPresenceFailure(res: Response, error: any) {
@@ -1389,7 +1390,7 @@ export async function registerRoutes(
   });
 
   app.post("/api/admin/assistbot-connection-requests/:id/submit", async (req, res) => {
-    res.status(410).json({ message: "Подключение мастеров к AssistBot больше недоступно" });
+    res.status(410).json({ message: "Подключение специалистов к AssistBot больше недоступно" });
   });
 
   app.post("/api/admin/assistbot-connection-requests/:id/reconcile", async (req, res) => {
@@ -2514,6 +2515,10 @@ export async function registerRoutes(
         'find_in_catalog_click',
         'login_click',
         'master_landing_exit',
+        // Specialist code login (server records code/success/claim/profile events itself)
+        'login_view',
+        'login_not_found',
+        'login_client_to_catalog',
         'signup_submit_attempt',
         'signup_completed',
         // Soft activation events (v117)
@@ -2993,7 +2998,7 @@ ${magicLink}`;
       if (customerPhone) {
         const specialistDative = toDativeCase(specialist.name);
         const clientGreeting = booking.customerName ? `${booking.customerName}, спасибо за визит к ${specialistDative}!` : `Спасибо за визит к ${specialistDative}!`;
-        const waText = `${clientGreeting}\n\nК оплате: ${formattedPrice} ₸\n\nОплатить в Kaspi:\nНомер: ${formattedKaspiPhone}\n\nПосле оплаты мастер завершит визит и отправит ссылку для отзыва.`;
+        const waText = `${clientGreeting}\n\nК оплате: ${formattedPrice} ₸\n\nОплатить в Kaspi:\nНомер: ${formattedKaspiPhone}\n\nПосле оплаты специалист завершит визит и отправит ссылку для отзыва.`;
         const waResult = await sendDirectWaMessage(customerPhone, waText, bookingId, "payment_request");
         waSent = waResult.success;
         if (!waSent) {
@@ -3521,7 +3526,7 @@ ${magicLink}`;
   });
 
   app.post("/api/specialists/:id/assistbot-connection-requests", async (req, res) => {
-    res.status(410).json({ message: "Подключение мастеров к AssistBot больше недоступно" });
+    res.status(410).json({ message: "Подключение специалистов к AssistBot больше недоступно" });
   });
 
   // Update specialist bio

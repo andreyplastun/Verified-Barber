@@ -221,7 +221,7 @@ export default function SpecialistList() {
               {categoryFilter !== 'all' ? categoryLabels[categoryFilter] || 'Специалисты' : 'Специалисты'}
             </h1>
             <p className="mt-1 text-muted-foreground text-sm">
-              Запишись к проверенным мастерам
+              Запишись к проверенным специалистам
             </p>
           </div>
           <Button
@@ -397,21 +397,6 @@ export default function SpecialistList() {
 
       {/* List */}
       <main className="px-4 py-4 space-y-3">
-        {!loading && !user && (
-          <Link
-            href="/login"
-            className="flex items-center justify-between gap-3 rounded-xl border border-primary/20 bg-primary/5 px-4 py-3 hover:bg-primary/10 transition-colors"
-            data-testid="banner-guest-register"
-          >
-            <div className="min-w-0">
-              <p className="text-sm font-semibold text-foreground">Войдите — так удобнее</p>
-              <p className="text-xs text-muted-foreground truncate">
-                Запись в пару кликов, история визитов и отзывы
-              </p>
-            </div>
-            <ArrowRight size={18} className="shrink-0 text-primary" />
-          </Link>
-        )}
         {!loading && role !== 'specialist' && (
           <Link
             href="/for-masters"
@@ -419,7 +404,7 @@ export default function SpecialistList() {
             data-testid="banner-for-masters"
           >
             <div className="min-w-0">
-              <p className="text-sm font-semibold text-foreground">Вы мастер?</p>
+              <p className="text-sm font-semibold text-foreground">Вы специалист?</p>
               <p className="text-xs text-muted-foreground truncate">
                 Создайте профиль — отзывы и рейтинг останутся с вами
               </p>
@@ -578,7 +563,7 @@ export default function SpecialistList() {
                 {specialist.bio && (
                   <div className="mt-3 pt-3 border-t border-border">
                     <p className="text-[10px] font-medium text-muted-foreground/60 uppercase tracking-wide mb-1">
-                      О мастере
+                      О специалисте
                     </p>
                     <p className="text-xs text-muted-foreground/60 line-clamp-2">
                       {specialist.bio}

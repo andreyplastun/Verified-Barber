@@ -164,7 +164,7 @@ export function RatingThemeSettings({ userId }: { userId: string }) {
           <CardTitle className="text-base">Значок оценки (сезонная тема)</CardTitle>
           <p className="text-sm text-muted-foreground">
             Меняет символ <b>только на экране выставления оценки</b> (когда клиент ставит оценку).
-            В ленте мастеров, в рейтинге и в карточках всегда остаются звёзды.
+            В ленте специалистов, в рейтинге и в карточках всегда остаются звёзды.
           </p>
         </CardHeader>
         <CardContent className="space-y-5">

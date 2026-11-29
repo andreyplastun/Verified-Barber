@@ -16,8 +16,12 @@ export function getAttribution(search = window.location.search): Attribution {
   return utm;
 }
 
-export function registrationUrl(utm: Attribution) {
+/** The single entry for specialists: code login, which also creates new profiles. */
+export function loginUrl(utm: Attribution, placement?: string, claim?: number) {
   const query = new URLSearchParams();
   for (const [key, value] of Object.entries(utm)) if (value) query.set(`utm_${key}`, value);
-  return `/create-profile${query.size ? `?${query}` : ""}`;
+  if (placement) query.set("placement", placement);
+  if (claim) query.set("claim", String(claim));
+  return `/login${query.size ? `?${query}` : ""}`;
 }
+export const registrationUrl = (utm: Attribution, placement?: string) => loginUrl(utm, placement);

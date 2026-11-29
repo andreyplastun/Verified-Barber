@@ -46,7 +46,7 @@ export default function ForMastersPage() {
     {
       icon: Users,
       title: "Клиенты находят тебя в каталоге",
-      text: "Люди выбирают мастера по реальным отзывам. Твой профиль помогает им узнать о твоей работе ещё до записи.",
+      text: "Люди выбирают специалиста по реальным отзывам. Твой профиль помогает им узнать о твоей работе ещё до записи.",
     },
     {
       icon: ShieldCheck,
@@ -70,7 +70,7 @@ export default function ForMastersPage() {
       }}/> : (
       <section className="px-5 pt-12 pb-8 max-w-lg mx-auto text-center">
         <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}>
-          <p className="text-xs font-semibold tracking-widest uppercase text-primary mb-3">Rateus — для мастеров</p>
+          <p className="text-xs font-semibold tracking-widest uppercase text-primary mb-3">Rateus — для специалистов</p>
           <h1 className="text-3xl font-bold leading-tight mb-3">
             Отзывы твоих клиентов — твои.<br />
             Не барбершопа.
@@ -79,7 +79,7 @@ export default function ForMastersPage() {
             Клиент после визита оставляет отзыв тебе. Твой профиль, рейтинг и отзывы остаются с тобой, где бы ты ни работал.
           </p>
           <Link
-            href={registrationUrl(utm)}
+            href={registrationUrl(utm, "hero")}
             onClick={() => handleCtaClick("hero")}
             className="inline-flex items-center justify-center gap-2 w-full bg-primary text-primary-foreground font-semibold rounded-xl px-6 py-4 hover:opacity-90 transition-opacity"
             data-testid="button-master-cta-hero"
@@ -97,7 +97,7 @@ export default function ForMastersPage() {
       {topSpecialists.length > 0 && (
         <section className="px-5 pb-8 max-w-lg mx-auto">
           <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-3 text-center">
-            Мастера уже собирают отзывы на Rateus
+            Специалисты уже собирают отзывы на Rateus
           </p>
           <div className="space-y-2">
             {topSpecialists.map((s: any) => (
@@ -194,7 +194,7 @@ export default function ForMastersPage() {
       {/* Final CTA */}
       <section className="px-5 pb-10 max-w-lg mx-auto text-center">
         <Link
-          href={registrationUrl(utm)}
+          href={registrationUrl(utm, "bottom")}
           onClick={() => handleCtaClick("bottom")}
           className="inline-flex items-center justify-center gap-2 w-full bg-primary text-primary-foreground font-semibold rounded-xl px-6 py-4 hover:opacity-90 transition-opacity"
           data-testid="button-master-cta-bottom"

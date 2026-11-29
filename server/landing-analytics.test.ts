@@ -7,7 +7,8 @@ import { getAttribution, registrationUrl } from "../client/src/lib/attribution";
 test("UTM links retain all four parameters, including encoded campaign names", () => {
   const utm = getAttribution("?utm_source=ig&utm_medium=cpc&utm_campaign=A%26B&utm_content=hero");
   assert.deepEqual(utm, { source: "ig", medium: "cpc", campaign: "A&B", content: "hero" });
-  assert.equal(registrationUrl(utm), "/create-profile?utm_source=ig&utm_medium=cpc&utm_campaign=A%26B&utm_content=hero");
+  assert.equal(registrationUrl(utm), "/login?utm_source=ig&utm_medium=cpc&utm_campaign=A%26B&utm_content=hero");
+  assert.equal(registrationUrl(utm, "bottom"), "/login?utm_source=ig&utm_medium=cpc&utm_campaign=A%26B&utm_content=hero&placement=bottom");
 });
 test("validates exit measurements and button positions", () => {
   assert.equal(landingMetadataSchema.safeParse({ activeSeconds: 32, scrollDepth: 75, placement: "hero" }).success, true);

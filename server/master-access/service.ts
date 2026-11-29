@@ -7,6 +7,7 @@ import {
 } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { normalizeClaimPhone } from "../../shared/claim-phone";
+import { LEGAL_DOCUMENT_VERSIONS, categoryLabels } from "../../shared/schema";
 import type { Providers } from "./providers";
 export class AccessError extends Error {
   constructor(
@@ -22,6 +23,9 @@ const fail = (status: number, text: string): never => {
 const owned = "У профиля уже есть владелец, свяжитесь с поддержкой";
 const wrong = "Неверный или просроченный код. Запросите новый.";
 export type Purpose = "claim" | "login";
+export type LoginKind = "known" | "admin" | "new";
+export const SPECIALIST_CITIES = ["Алматы", "Астана", "Караганда"] as const;
+const bound = "Этот номер уже привязан к профилю. Войдите по номеру ещё раз.";
 export class MasterAccess {
   constructor(
     private db: Pool,
@@ -53,7 +57,7 @@ export class MasterAccess {
   private async event(
     t: Pick<Pool, "query">,
     e: string,
-    sid: number,
+    sid: number | null,
     anon: string,
     meta = {},
   ) {
@@ -113,12 +117,13 @@ export class MasterAccess {
     sid: number,
     anon: string,
     ip: string,
+    meta: Record<string, unknown> = {},
   ) {
     const phone = normalizeClaimPhone(input);
     if (!phone)
       throw new AccessError(400, "Введите казахстанский мобильный номер");
     const id = randomUUID(),
-      code = String(randomInt(100000, 1000000)),
+      code = String(randomInt(1000, 10000)),
       ipKey = this.hash("ip:" + ip);
     const burst = await this.tx(async (t) => {
       await t.query("SELECT pg_advisory_xact_lock(602173144)"); // serialize reservations, not provider I/O
@@ -133,14 +138,13 @@ export class MasterAccess {
           429,
           "Слишком много запросов. Подождите перед повторной отправкой.",
         );
-      let known = true;
       if (purpose === "claim") {
         await this.checkNew(t, sid);
         await this.event(t, "claim_phone_submitted", sid, anon);
       } else {
-        const target = await this.target(t, phone);
-        known = !!target;
-        sid = target?.sid ?? 0;
+        // Every number gets a code: new specialists sign in the same way.
+        const mapped = await this.mappedLogin(t, phone);
+        sid = mapped?.specialist_id ?? (await this.target(t, phone))?.sid ?? 0;
       }
       await t.query(
         `DELETE FROM rateus_private.master_codes WHERE created_at<now()-interval '2 days'`,
@@ -159,11 +163,13 @@ export class MasterAccess {
           anon,
           ipKey,
           this.hash(id + ":" + code),
-          known ? "sending" : "unknown",
+          "sending",
         ],
       );
-      return known;
+      return true;
     });
+    const sentEvent =
+      purpose === "claim" ? "claim_code_sent" : "login_code_requested";
     if (burst) {
       let receipt;
       try {
@@ -173,13 +179,10 @@ export class MasterAccess {
           `UPDATE rateus_private.master_codes SET state='failed' WHERE id=$1`,
           [id],
         );
-        await this.event(
-          this.db,
-          purpose === "claim" ? "claim_code_sent" : "master_login_code_sent",
-          sid,
-          anon,
-          { result: "failed" },
-        );
+        await this.event(this.db, sentEvent, sid || null, anon, {
+          ...meta,
+          result: "failed",
+        });
         throw new AccessError(
           503,
           "WhatsApp не подтвердил отправку. Попробуйте ещё раз через минуту.",
@@ -189,17 +192,12 @@ export class MasterAccess {
         `UPDATE rateus_private.master_codes SET state='sent' WHERE id=$1 AND state='sending'`,
         [id],
       );
-      await this.event(
-        this.db,
-        purpose === "claim" ? "claim_code_sent" : "master_login_code_sent",
-        sid,
-        anon,
-        {
-          result: "accepted",
-          providerId: receipt.id,
-          httpStatus: receipt.status,
-        },
-      );
+      await this.event(this.db, sentEvent, sid || null, anon, {
+        ...meta,
+        result: "accepted",
+        providerId: receipt.id,
+        httpStatus: receipt.status,
+      });
     }
     return { challengeId: id, retryAfter: 60 };
   }
@@ -222,110 +220,48 @@ export class MasterAccess {
           "UPDATE rateus_private.master_codes SET attempts=attempts+1 WHERE id=$1",
           [id],
         );
+        if (purpose === "login")
+          await this.event(t, "login_code_entered", null, o.anon_id, {
+            result: "wrong",
+          });
         return null;
       }
       await t.query(
         `UPDATE rateus_private.master_codes SET state='used' WHERE id=$1`,
         [id],
       );
-      if (purpose === "claim") {
-        const currentOwner = await this.checkNew(t, o.specialist_id);
-        if (currentOwner) {
-          const {
-            rows: [exists],
-          } = await t.query(
-            `SELECT claim_id FROM rateus_private.master_claims WHERE specialist_id=$1 AND phone=$2 AND disputed_owner IS NOT NULL AND dispute_decision IS NULL`,
-            [o.specialist_id, o.phone],
-          );
-          if (exists) return { message: "Спор уже передан администратору." };
-          const {
-            rows: [self],
-          } = await t.query(
-            "SELECT 1 FROM rateus_private.master_identity WHERE specialist_id=$1 AND phone=$2 AND user_id=$3",
-            [o.specialist_id, o.phone, currentOwner],
-          );
-          if (self)
-            return {
-              message:
-                "Этот профиль уже привязан к вашему номеру. Войдите по WhatsApp.",
-            };
-          const {
-            rows: [c],
-          } = await t.query(
-            `INSERT INTO claim_requests(specialist_id,phone,status) VALUES($1,$2,'pending') RETURNING id`,
-            [o.specialist_id, o.phone],
-          );
-          await t.query(
-            `INSERT INTO rateus_private.master_claims(claim_id,specialist_id,phone,anon_id,verified_at,disputed_owner) VALUES($1,$2,$3,$4,now(),$5)`,
-            [c.id, o.specialist_id, o.phone, o.anon_id, currentOwner],
-          );
-          await this.event(
-            t,
-            "claim_code_verified",
-            o.specialist_id,
-            o.anon_id,
-          );
-          await this.event(
-            t,
-            "claim_request_created",
-            o.specialist_id,
-            o.anon_id,
-            { dispute: true },
-          );
-          return {
-            requestId: Number(c.id),
-            message:
-              "Заявка принята как спор о профиле. Администратор проверит её. Владелец пока не изменён.",
-          };
-        }
-        if (
-          (
-            await t.query(
-              `SELECT 1 FROM rateus_private.master_claims WHERE legacy AND phone=$1 AND specialist_id=$2`,
-              [o.phone, o.specialist_id],
-            )
-          ).rowCount
-        )
-          return {
-            message:
-              "Ваша заявка уже одобрена. Используйте вход мастера по телефону.",
-          };
-        const {
-          rows: [c],
-        } = await t.query(
-          `INSERT INTO claim_requests(specialist_id,phone,status) VALUES($1,$2,'pending') RETURNING id`,
-          [o.specialist_id, o.phone],
-        );
-        await t.query(
-          `INSERT INTO rateus_private.master_claims(claim_id,specialist_id,phone,anon_id,verified_at,needs_review) VALUES($1,$2,$3,$4,now(),EXISTS(SELECT 1 FROM users WHERE specialist_id=$2))`,
-          [c.id, o.specialist_id, o.phone, o.anon_id],
-        );
-        await this.event(t, "claim_code_verified", o.specialist_id, o.anon_id);
-        await this.event(
-          t,
-          "claim_request_created",
-          o.specialist_id,
-          o.anon_id,
-        );
+      if (purpose === "login")
+        await this.event(t, "login_code_entered", null, o.anon_id, {
+          result: "ok",
+        });
+      if (purpose === "claim")
+        return this.createClaim(t, o.specialist_id, o.phone, o.anon_id);
+      const mapped = await this.mappedLogin(t, o.phone);
+      if (mapped)
         return {
-          requestId: Number(c.id),
-          message: "Номер подтверждён. Заявка отправлена администратору.",
+          userId: mapped.user_id as string,
+          phone: o.phone as string,
+          sid: (mapped.specialist_id ?? null) as number | null,
+          anon: o.anon_id as string,
+          kind: (mapped.role === "admin" ? "admin" : "known") as LoginKind,
+          mapped: true,
         };
-      }
       const target = await this.target(t, o.phone);
-      if (!target || target.sid !== o.specialist_id)
-        fail(409, "Вход недоступен. Обратитесь в поддержку.");
-      if (target!.claim) {
-        const m = target!.claim;
+      if (!target)
+        return {
+          ticket: this.ticket(o.phone),
+          anon: o.anon_id as string,
+          pending: await this.pendingClaim(t, o.phone),
+        };
+      const sid = target.sid;
+      if (target.claim) {
+        const m = target.claim;
         await t.query(
           "UPDATE rateus_private.master_claims SET verified_at=now(),anon_id=$2 WHERE claim_id=$1",
           [m.claim_id, o.anon_id],
         );
-        await this.event(t, "claim_code_verified", o.specialist_id, o.anon_id);
-        if (
-          (m.needs_review || (await this.hasPrior(t, o.specialist_id))) &&
-          !m.reviewed_by
-        )
+        await this.event(t, "claim_code_verified", sid, o.anon_id);
+        if ((m.needs_review || (await this.hasPrior(t, sid))) && !m.reviewed_by)
           return {
             message:
               "Номер подтверждён. Требуется ручная сверка администратором. Войдите после подтверждения.",
@@ -336,35 +272,123 @@ export class MasterAccess {
         rows: [i],
       } = await t.query(
         "SELECT user_id FROM rateus_private.master_identity WHERE phone=$1 AND specialist_id=$2",
-        [o.phone, o.specialist_id],
+        [o.phone, sid],
       );
-      const uid = i?.user_id ?? target?.userId;
+      const uid = i?.user_id ?? target.userId;
       if (!uid) fail(409, "Профиль не привязан");
       return {
         userId: uid as string,
         phone: o.phone as string,
-        sid: o.specialist_id as number,
+        sid: sid as number | null,
         anon: o.anon_id as string,
+        kind: "known" as LoginKind,
+        mapped: false,
       };
     });
     if (!result) throw new AccessError(400, wrong);
-    if (!result.userId) {
+    if ("ticket" in result) {
+      await this.event(this.db, "login_success", null, result.anon, {
+        kind: "new",
+      });
+      return {
+        kind: "new" as LoginKind,
+        ticket: result.ticket,
+        pending: result.pending,
+      };
+    }
+    if (!("userId" in result)) {
       if (result.requestId && this.requestCreated)
         void this.requestCreated(result.requestId).catch(() => {});
       return { message: result.message };
     }
-    const session = await this.adapter.session(result.userId, result.phone!);
-    await this.event(
-      this.db,
-      "master_login_success",
-      result.sid!,
-      result.anon!,
+    const session = await this.adapter.session(
+      result.userId,
+      result.phone,
+      result.mapped,
     );
+    await this.event(this.db, "login_success", result.sid, result.anon, {
+      kind: result.kind,
+    });
     await this.db.query(
       `UPDATE rateus_private.master_claims m SET first_login_at=now() FROM specialists s WHERE m.specialist_id=$1 AND s.id=m.specialist_id AND s.owner_user_id::text=$2 AND m.bound_user=$2 AND m.phone=$3 AND m.first_login_at IS NULL AND m.legacy`,
       [result.sid, result.userId, result.phone],
     );
-    return { session };
+    return { session, kind: result.kind };
+  }
+  private async createClaim(
+    t: PoolClient,
+    sid: number,
+    phone: string,
+    anon: string,
+  ): Promise<{ requestId?: number; message: string }> {
+    const currentOwner = await this.checkNew(t, sid);
+    if (currentOwner) {
+      const {
+        rows: [exists],
+      } = await t.query(
+        `SELECT claim_id FROM rateus_private.master_claims WHERE specialist_id=$1 AND phone=$2 AND disputed_owner IS NOT NULL AND dispute_decision IS NULL`,
+        [sid, phone],
+      );
+      if (exists) return { message: "Спор уже передан администратору." };
+      const {
+        rows: [self],
+      } = await t.query(
+        "SELECT 1 FROM rateus_private.master_identity WHERE specialist_id=$1 AND phone=$2 AND user_id=$3",
+        [sid, phone, currentOwner],
+      );
+      if (self)
+        return {
+          message:
+            "Этот профиль уже привязан к вашему номеру. Войдите по WhatsApp.",
+        };
+      const {
+        rows: [c],
+      } = await t.query(
+        `INSERT INTO claim_requests(specialist_id,phone,status) VALUES($1,$2,'pending') RETURNING id`,
+        [sid, phone],
+      );
+      await t.query(
+        `INSERT INTO rateus_private.master_claims(claim_id,specialist_id,phone,anon_id,verified_at,disputed_owner) VALUES($1,$2,$3,$4,now(),$5)`,
+        [c.id, sid, phone, anon, currentOwner],
+      );
+      await this.event(t, "claim_code_verified", sid, anon);
+      await this.event(t, "claim_request_created", sid, anon, {
+        dispute: true,
+      });
+      return {
+        requestId: Number(c.id),
+        message:
+          "Заявка принята как спор о профиле. Администратор проверит её. Владелец пока не изменён.",
+      };
+    }
+    if (
+      (
+        await t.query(
+          `SELECT 1 FROM rateus_private.master_claims WHERE legacy AND phone=$1 AND specialist_id=$2`,
+          [phone, sid],
+        )
+      ).rowCount
+    )
+      return {
+        message:
+          "Ваша заявка уже одобрена. Войдите по номеру WhatsApp.",
+      };
+    const {
+      rows: [c],
+    } = await t.query(
+      `INSERT INTO claim_requests(specialist_id,phone,status) VALUES($1,$2,'pending') RETURNING id`,
+      [sid, phone],
+    );
+    await t.query(
+      `INSERT INTO rateus_private.master_claims(claim_id,specialist_id,phone,anon_id,verified_at,needs_review) VALUES($1,$2,$3,$4,now(),EXISTS(SELECT 1 FROM users WHERE specialist_id=$2))`,
+      [c.id, sid, phone, anon],
+    );
+    await this.event(t, "claim_code_verified", sid, anon);
+    await this.event(t, "claim_request_created", sid, anon);
+    return {
+      requestId: Number(c.id),
+      message: "Номер подтверждён. Заявка отправлена администратору.",
+    };
   }
   private async hasPrior(t: PoolClient, sid: number) {
     return !!(
@@ -444,6 +468,215 @@ export class MasterAccess {
           "verified-approval:" + cid,
         ],
       );
+  }
+  private async mappedLogin(t: Pick<Pool, "query">, phone: string) {
+    const {
+      rows: [m],
+    } = await t.query(
+      `SELECT l.user_id,u.role,u.specialist_id FROM rateus_private.login_phones l JOIN users u ON u.id::text=l.user_id WHERE l.phone=$1 AND (u.role='admin' OR (u.role='specialist' AND u.specialist_id IS NOT NULL))`,
+      [phone],
+    );
+    return m ?? null;
+  }
+  private async isBound(t: Pick<Pool, "query">, phone: string) {
+    return (
+      (await this.mappedLogin(t, phone)) ||
+      (
+        await t.query(
+          "SELECT 1 FROM rateus_private.master_identity WHERE phone=$1",
+          [phone],
+        )
+      ).rowCount
+    );
+  }
+  /** Proof that this number passed a WhatsApp code, for the "find yourself" step only. */
+  private ticket(phone: string) {
+    const body = Buffer.from(
+      JSON.stringify({ p: phone, e: Date.now() + 30 * 60_000 }),
+    ).toString("base64url");
+    return body + "." + this.hash("ticket:" + body);
+  }
+  private readTicket(ticket: unknown) {
+    const [body, sig] = typeof ticket === "string" ? ticket.split(".") : [];
+    const expected = body ? this.hash("ticket:" + body) : "";
+    if (
+      !body ||
+      !sig ||
+      sig.length !== expected.length ||
+      !timingSafeEqual(Buffer.from(sig), Buffer.from(expected))
+    )
+      fail(401, "Подтвердите номер кодом из WhatsApp ещё раз.");
+    const v = JSON.parse(Buffer.from(body, "base64url").toString());
+    if (typeof v.p !== "string" || !(v.e > Date.now()))
+      fail(401, "Время подтверждения истекло. Получите новый код.");
+    return v.p as string;
+  }
+  private async pendingClaim(t: Pick<Pool, "query">, phone: string) {
+    const {
+      rows: [r],
+    } = await t.query(
+      `SELECT s.name FROM rateus_private.master_claims m JOIN claim_requests c ON c.id=m.claim_id JOIN specialists s ON s.id=m.specialist_id WHERE m.phone=$1 AND m.verified_at IS NOT NULL AND c.status='pending' ORDER BY m.claim_id DESC LIMIT 1`,
+      [phone],
+    );
+    return r ? { specialistName: r.name as string } : null;
+  }
+  async unowned(ticket: unknown, query: string, prefer: number) {
+    this.readTicket(ticket);
+    const q = query
+      .trim()
+      .slice(0, 60)
+      .replace(/[\\%_]/g, (c) => "\\" + c);
+    const { rows } = await this.db.query(
+      `SELECT id,name,city,category,image_url,trusted_rating,review_count,owner_user_id IS NOT NULL AS owned FROM specialists WHERE (owner_user_id IS NULL AND is_active AND $1<>'' AND name ILIKE '%'||$1||'%') OR id=$2 ORDER BY (id=$2) DESC,review_count DESC,id LIMIT 20`,
+      [q, prefer || 0],
+    );
+    return rows.map((r) => ({
+      id: r.id as number,
+      name: r.name as string,
+      city: r.city as string | null,
+      category: categoryLabels[r.category] ?? null,
+      imageUrl: (r.image_url as string) || null,
+      rating: Number(r.trusted_rating) || 0,
+      reviewCount: Number(r.review_count) || 0,
+      owned: !!r.owned,
+    }));
+  }
+  async thisIsMe(ticket: unknown, sid: number, anon: string) {
+    const phone = this.readTicket(ticket);
+    const r = await this.tx(async (t) => {
+      if (await this.isBound(t, phone)) fail(409, bound);
+      await this.event(t, "login_claim_this_is_me", sid, anon);
+      return this.createClaim(t, sid, phone, anon);
+    });
+    if (r.requestId && this.requestCreated)
+      void this.requestCreated(r.requestId).catch(() => {});
+    return { message: r.message };
+  }
+  async createProfile(
+    ticket: unknown,
+    input: {
+      name: string;
+      city: string;
+      category: string;
+      anonId: string;
+      attribution?: Record<string, string | undefined>;
+      referredBy?: number;
+    },
+    ip: string,
+  ) {
+    const phone = this.readTicket(ticket);
+    const created = await this.tx(async (t) => {
+      await t.query("SELECT pg_advisory_xact_lock(94217,hashtext($1))", [
+        phone,
+      ]);
+      if (await this.isBound(t, phone)) fail(409, bound);
+      const a = await this.adapter.account(t, phone);
+      const {
+        rows: [s],
+      } = await t.query(
+        `INSERT INTO specialists(name,specialty,bio,image_url,category,city,country,status,is_active,owner_user_id,referred_by_specialist_id) VALUES($1,$2,'','',$3,$4,$5,'pending',false,$6,(SELECT id FROM specialists WHERE id=$7)) RETURNING id`,
+        [
+          input.name,
+          categoryLabels[input.category] ?? input.category,
+          input.category,
+          input.city,
+          input.city === "Ташкент" ? "UZ" : "KZ",
+          a.id,
+          input.referredBy ?? null,
+        ],
+      );
+      const u = await t.query(
+        `INSERT INTO users(id,email,role,specialist_id,onboarding_completed,acquisition) VALUES($1,$2,'specialist',$3,true,$4) ON CONFLICT(id) DO UPDATE SET role='specialist',specialist_id=$3,onboarding_completed=true WHERE users.role='client' AND users.specialist_id IS NULL RETURNING id`,
+        [a.id, a.email, s.id, JSON.stringify(input.attribution ?? {})],
+      );
+      if (!u.rowCount)
+        fail(
+          409,
+          "Этот номер связан с другим аккаунтом. Напишите в поддержку.",
+        );
+      // bound_at stays NULL: a profile created by its owner has no client data to protect.
+      await t.query(
+        "INSERT INTO rateus_private.master_identity(phone,user_id,specialist_id) VALUES($1,$2,$3)",
+        [phone, a.id, s.id],
+      );
+      for (const doc of ["terms", "privacy", "offer"] as const)
+        await t.query(
+          "INSERT INTO legal_consents(user_id,document_type,document_version,ip_address) VALUES($1,$2,$3,$4)",
+          [a.id, doc, LEGAL_DOCUMENT_VERSIONS[doc], ip],
+        );
+      await this.event(t, "login_profile_created", s.id, input.anonId, {
+        utm: input.attribution ?? {},
+      });
+      return { userId: a.id, sid: s.id as number };
+    });
+    try {
+      return {
+        specialistId: created.sid,
+        session: await this.adapter.session(created.userId, phone),
+      };
+    } catch {
+      fail(
+        503,
+        "Профиль создан. Войдите по номеру ещё раз, чтобы открыть кабинет.",
+      );
+    }
+  }
+  /** Admin: which number signs in to this specialist's existing account. */
+  async loginPhone(sid: number) {
+    const { rows } = await this.db.query(
+      `SELECT u.id::text AS uid,u.email,(s.owner_user_id::text=u.id::text) AS owner,l.phone AS mapped,i.phone AS claimed FROM specialists s JOIN users u ON u.specialist_id=s.id AND u.role='specialist' LEFT JOIN rateus_private.login_phones l ON l.user_id=u.id::text LEFT JOIN rateus_private.master_identity i ON i.user_id=u.id::text WHERE s.id=$1 ORDER BY owner DESC NULLS LAST LIMIT 2`,
+      [sid],
+    );
+    const a = rows[0];
+    return {
+      hasAccount: !!a,
+      ambiguous: rows.length > 1 && !a?.owner,
+      phone: (a?.mapped ?? a?.claimed ?? null) as string | null,
+      source: a?.mapped ? "admin" : a?.claimed ? "claim" : null,
+    };
+  }
+  async setLoginPhone(sid: number, input: string | null, admin: string) {
+    return this.tx(async (t) => {
+      const { rows } = await t.query(
+        `SELECT u.id::text AS uid,(s.owner_user_id::text=u.id::text) AS owner FROM specialists s JOIN users u ON u.specialist_id=s.id AND u.role='specialist' WHERE s.id=$1 ORDER BY owner DESC NULLS LAST LIMIT 2 FOR UPDATE OF u`,
+        [sid],
+      );
+      if (!rows.length)
+        fail(
+          409,
+          "У профиля нет аккаунта. Специалист может войти по номеру и нажать «Это я».",
+        );
+      if (rows.length > 1 && !rows[0].owner)
+        fail(409, "У профиля несколько аккаунтов. Нужна ручная проверка.");
+      const uid = rows[0].uid as string;
+      if (input === null) {
+        await t.query(
+          "DELETE FROM rateus_private.login_phones WHERE user_id=$1",
+          [uid],
+        );
+        return { phone: null };
+      }
+      const phone = normalizeClaimPhone(input);
+      if (!phone) fail(400, "Введите казахстанский мобильный номер");
+      await t.query("SELECT pg_advisory_xact_lock(94217,hashtext($1))", [
+        phone,
+      ]);
+      const taken = await t.query(
+        `SELECT 1 FROM rateus_private.login_phones WHERE phone=$1 AND user_id<>$2 UNION ALL SELECT 1 FROM rateus_private.master_identity WHERE phone=$1 AND user_id<>$2`,
+        [phone, uid],
+      );
+      if (taken.rowCount)
+        fail(409, "Этот номер уже привязан к другому аккаунту");
+      await t.query(
+        "DELETE FROM rateus_private.login_phones WHERE user_id=$1",
+        [uid],
+      );
+      await t.query(
+        "INSERT INTO rateus_private.login_phones(phone,user_id,bound_by) VALUES($1,$2,$3)",
+        [phone, uid, admin],
+      );
+      return { phone };
+    });
   }
   async resolveDispute(
     cid: number,

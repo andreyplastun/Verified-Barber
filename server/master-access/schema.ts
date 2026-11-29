@@ -15,6 +15,7 @@ export const historical = [
   [31, 25],
   [17, 26],
 ];
+export const ADMIN_LOGIN_PHONE = "+77771907731";
 export async function prepareMasterAccess(db: Pool, prepareLegacy: boolean) {
   await db.query(`CREATE SCHEMA IF NOT EXISTS rateus_private;
  REVOKE ALL ON SCHEMA rateus_private FROM PUBLIC;
@@ -31,7 +32,28 @@ export async function prepareMasterAccess(db: Pool, prepareLegacy: boolean) {
  ALTER TABLE rateus_private.master_claims ADD COLUMN IF NOT EXISTS disputed_owner text, ADD COLUMN IF NOT EXISTS dispute_decision text, ADD COLUMN IF NOT EXISTS decision_by text, ADD COLUMN IF NOT EXISTS decision_at timestamptz;
  CREATE UNIQUE INDEX IF NOT EXISTS master_open_dispute_phone ON rateus_private.master_claims(specialist_id,phone) WHERE disputed_owner IS NOT NULL AND dispute_decision IS NULL;
  CREATE TABLE IF NOT EXISTS rateus_private.revoked_owners(specialist_id int NOT NULL,user_id text NOT NULL,PRIMARY KEY(specialist_id,user_id));
+ CREATE TABLE IF NOT EXISTS rateus_private.login_phones(phone text PRIMARY KEY, user_id text UNIQUE NOT NULL, bound_by text NOT NULL, bound_at timestamptz NOT NULL DEFAULT now());
+ CREATE INDEX IF NOT EXISTS master_codes_phone_time ON rateus_private.master_codes(phone,created_at);
  `);
+  // The owner's WhatsApp number for code login to the single admin account (requested by the owner).
+  // Never guesses between several admins: then the binding is skipped and logged.
+  try {
+    const { rows: admins } = await db.query(
+      "SELECT id::text AS id FROM users WHERE role='admin' LIMIT 2",
+    );
+    if (admins.length === 1)
+      await db.query(
+        `INSERT INTO rateus_private.login_phones(phone,user_id,bound_by) VALUES($1,$2,'owner-request') ON CONFLICT DO NOTHING`,
+        [ADMIN_LOGIN_PHONE, admins[0].id],
+      );
+    else if (admins.length > 1)
+      console.warn(
+        "[MASTER_ACCESS] Several admins exist; admin login phone not bound automatically",
+      );
+  } catch (e) {
+    // Login for everyone else must not depend on this one binding.
+    console.error("[MASTER_ACCESS] Admin login phone not bound:", (e as Error).message);
+  }
   if (!prepareLegacy) return;
   for (const [cid, sid] of historical) {
     const {

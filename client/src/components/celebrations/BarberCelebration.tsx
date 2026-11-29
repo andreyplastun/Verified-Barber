@@ -231,7 +231,7 @@ const COPY: Record<
   rating_appeared: (e) => ({
     variant: "spin",
     title: "Твой рейтинг засветился!",
-    message: `Уже ${e.rating?.toFixed(1)} ★ — теперь клиенты видят, какой ты мастер.`,
+    message: `Уже ${e.rating?.toFixed(1)} ★ — теперь клиенты видят, какой ты специалист.`,
     cta: "Поехали",
     effect: "sparks",
   }),

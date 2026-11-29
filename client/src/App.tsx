@@ -19,20 +19,32 @@ import MagicReviewPage from "@/pages/MagicReviewPage";
 import AdminDashboard from "@/pages/AdminDashboard";
 import SpecialistDashboard from "@/pages/SpecialistDashboard";
 import SpecialistOnboarding from "@/pages/SpecialistOnboarding";
-import SpecialistSignup from "@/pages/SpecialistSignup";
 import LoginPage from "@/pages/LoginPage";
 import ResetPasswordPage from "@/pages/ResetPasswordPage";
 import PrivacyPage from "@/pages/PrivacyPage";
 import TermsPage from "@/pages/TermsPage";
 import OfferPage from "@/pages/OfferPage";
 import HowTrustWorksPage from "@/pages/HowTrustWorksPage";
-import JoinPage from "@/pages/JoinPage";
+import AdminEntry from "@/pages/AdminEntry";
 import ForMastersPage from "@/pages/ForMastersPage";
 import ClaimProfilePage from "@/pages/ClaimProfilePage";
 import VisitConfirmationPage from "@/pages/VisitConfirmationPage";
 import { Navigation } from "@/components/Navigation";
 import { InstallBanner } from "@/components/InstallBanner";
 import { useOnboardingSeen } from "@/hooks/useOnboardingSeen";
+
+/** Old signup addresses: keep UTM/placement, remember an invite referrer, open the code login. */
+function ToLogin() {
+  const search = useSearch();
+  const params = new URLSearchParams(search);
+  const ref = params.get("ref");
+  if (ref && /^\d+$/.test(ref)) {
+    try { sessionStorage.setItem("referrer_specialist_id", ref); } catch { /* storage blocked */ }
+  }
+  params.delete("ref");
+  const q = params.toString();
+  return <Redirect to={`/login${q ? `?${q}` : ""}`} replace />;
+}
 
 function LoginRoute() {
   const { user, loading } = useAuth();
@@ -42,7 +54,7 @@ function LoginRoute() {
   }
 
   if (user) {
-    return <Redirect to="/" />;
+    return <Redirect to={user.role === "admin" ? "/admin-dashboard" : user.role === "specialist" ? "/specialist-dashboard" : "/"} />;
   }
 
   return <LoginPage />;
@@ -149,7 +161,7 @@ function Router() {
     <Switch>
       <Route path="/login" component={LoginRoute} />
       <Route path="/reset-password" component={ResetPasswordPage} />
-      <Route path="/signup" component={LoginRoute} />
+      <Route path="/signup" component={ToLogin} />
       <Route path="/" component={HomeRoute} />
       <Route path="/specialist/:id" component={SpecialistProfile} />
       <Route path="/book/:id">
@@ -167,11 +179,7 @@ function Router() {
       <Route path="/reviews" component={ReviewPage} />
       <Route path="/specialist/:id/reviews" component={SpecialistReviews} />
       <Route path="/specialists/:id/reviews" component={SpecialistReviews} />
-      <Route path="/admin">
-        <AdminProtectedRoute>
-          <AdminDashboard />
-        </AdminProtectedRoute>
-      </Route>
+      <Route path="/admin" component={AdminEntry} />
       <Route path="/admin-dashboard">
         <AdminProtectedRoute>
           <AdminDashboard />
@@ -179,9 +187,9 @@ function Router() {
       </Route>
       <Route path="/specialist-dashboard" component={SpecialistDashboardRoute} />
       <Route path="/specialist-onboarding" component={SpecialistOnboardingRoute} />
-      <Route path="/specialist-signup" component={SpecialistSignup} />
-      <Route path="/create-profile" component={SpecialistSignup} />
-      <Route path="/join" component={JoinPage} />
+      <Route path="/specialist-signup" component={ToLogin} />
+      <Route path="/create-profile" component={ToLogin} />
+      <Route path="/join" component={ToLogin} />
       <Route path="/for-masters" component={ForMastersPage} />
       <Route path="/specialists" component={ForMastersPage} />
       <Route path="/privacy" component={PrivacyPage} />

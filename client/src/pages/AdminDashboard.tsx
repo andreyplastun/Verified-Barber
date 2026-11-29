@@ -15,6 +15,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import type { Specialist, User } from "@shared/schema";
 import { categoryLabels } from "@shared/schema";
+import { LoginPhoneField } from "@/components/admin/LoginPhoneField";
 import {ClaimInvitation,type InviteState} from "@/components/admin/ClaimInvitation";
 import { RatingThemeSettings } from "@/components/admin/RatingThemeSettings";
 import { AssistBotConnection } from "@/components/admin/AssistBotConnection";
@@ -749,7 +750,7 @@ export default function AdminDashboard() {
                     { icon: UserPlus, label: "Регистраций", value: stats.registrations.total, testid: "stat-registrations" },
                     { icon: Eye, label: "Открытий профилей", value: stats.profileViews, testid: "stat-profile-views" },
                     { icon: MousePointerClick, label: "Попыток записаться", value: stats.bookingClicks, testid: "stat-booking-clicks" },
-                    { icon: FileEdit, label: "Мастеров редактировали профиль", value: stats.profileEdits, testid: "stat-profile-edits" },
+                    { icon: FileEdit, label: "Специалистов редактировали профиль", value: stats.profileEdits, testid: "stat-profile-edits" },
                     { icon: Star, label: "Отзывов оставлено", value: stats.reviews, testid: "stat-reviews" },
                   ].map((m) => (
                     <Card key={m.testid}>
@@ -766,7 +767,7 @@ export default function AdminDashboard() {
 
                 {stats.registrations.total > 0 && (
                   <div className="text-xs text-muted-foreground" data-testid="text-stats-reg-breakdown">
-                    Из них: мастеров — {stats.registrations.specialist}, клиентов — {stats.registrations.client}
+                    Из них: специалистов — {stats.registrations.specialist}, клиентов — {stats.registrations.client}
                   </div>
                 )}
 
@@ -1814,6 +1815,7 @@ export default function AdminDashboard() {
                 </SelectContent>
               </Select>
             </div>
+            {editingSpecialist && <LoginPhoneField specialistId={editingSpecialist.id} />}
             <Button
               type="submit"
               className="w-full"

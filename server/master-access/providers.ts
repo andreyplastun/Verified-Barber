@@ -17,9 +17,11 @@ export interface Providers {
     tx: PoolClient,
     phone: string,
   ): Promise<{ id: string; email: string }>;
+  /** mapped=true: the number was bound to this account by an admin (login_phones), not by Auth. */
   session(
     userId: string,
     phone: string,
+    mapped?: boolean,
   ): Promise<{ access_token: string; refresh_token: string }>;
 }
 export const providers: Providers = {
@@ -105,7 +107,7 @@ export const providers: Providers = {
       throw Error("Нужна ручная сверка аккаунта");
     return { id: matches[0].id, email: matches[0].email };
   },
-  async session(id, phone) {
+  async session(id, phone, mapped = false) {
     if (process.env.NODE_ENV !== "production")
       throw Error("Реальные сессии отключены в тестовой среде");
     if (!supabaseAdmin) throw Error("Нет сервиса авторизации");
@@ -114,9 +116,10 @@ export const providers: Providers = {
     } = await supabaseAdmin.auth.admin.getUserById(id);
     if (
       !user?.email ||
-      !user.phone_confirmed_at ||
-      user.phone?.replace(/\D/g, "") !== phone.slice(1) ||
-      /@who\.kz$/i.test(user.email)
+      (!mapped &&
+        (!user.phone_confirmed_at ||
+          user.phone?.replace(/\D/g, "") !== phone.slice(1) ||
+          /@who\.kz$/i.test(user.email)))
     )
       throw Error("Нужна сверка аккаунта");
     // Server-only exchange after OTP; generateLink sends NO email. Never return the link.

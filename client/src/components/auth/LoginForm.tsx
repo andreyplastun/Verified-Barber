@@ -1,19 +1,14 @@
 import { useState } from 'react';
-import { useLocation } from 'wouter';
 import { signIn, resetPassword } from '@/lib/auth';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Briefcase } from 'lucide-react';
 
 interface LoginFormProps {
   onSuccess: (accessToken?: string) => void | Promise<void>;
-  onSwitchToSignUp: () => void;
-  onClose?: () => void;
 }
 
-export function LoginForm({ onSuccess, onSwitchToSignUp, onClose }: LoginFormProps) {
-  const [, setLocation] = useLocation();
+export function LoginForm({ onSuccess }: LoginFormProps) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -160,34 +155,6 @@ export function LoginForm({ onSuccess, onSwitchToSignUp, onClose }: LoginFormPro
         {loading ? 'Вход...' : 'Войти'}
       </Button>
 
-      <p className="text-center text-sm text-muted-foreground">
-        Нет аккаунта?{' '}
-        <button
-          type="button"
-          onClick={onSwitchToSignUp}
-          className="text-foreground underline font-medium"
-          data-testid="link-switch-to-signup"
-        >
-          Зарегистрироваться
-        </button>
-      </p>
-
-      {onClose && (
-        <div className="border-t pt-4">
-          <button
-            type="button"
-            onClick={() => {
-              onClose();
-              setLocation('/specialist-signup');
-            }}
-            className="w-full flex items-center justify-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors"
-            data-testid="link-specialist-signup"
-          >
-            <Briefcase className="w-4 h-4" />
-            <span>Я специалист — стать партнёром</span>
-          </button>
-        </div>
-      )}
     </form>
   );
 }

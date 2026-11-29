@@ -167,7 +167,7 @@ export async function dispatchInvite(
       "SELECT count(*)::int AS count FROM reviews WHERE specialist_id=$1 AND publish_review AND NOT is_private",
       [row.specialist_id],
     );
-    const text = `Здравствуйте, ${row.name}! Это Rateus. Вы оставляли заявку на свой профиль — там уже ${n.count} отзывов от ваших клиентов. Теперь войти можно по номеру телефона: https://www.rateus.kz/login → «Мастер · WhatsApp» → введите этот номер и код из сообщения. Профиль, рейтинг и отзывы — ваши.`;
+    const text = `Здравствуйте, ${row.name}! Это Rateus. Вы оставляли заявку на свой профиль — там уже ${n.count} отзывов от ваших клиентов. Теперь войти можно по номеру телефона: https://www.rateus.kz/login → введите этот номер и код из сообщения. Профиль, рейтинг и отзывы — ваши.`;
     await t.query(
       "UPDATE rateus_private.claim_invites SET handoff_at=now() WHERE reminder_id=$1",
       [reminderId],

@@ -76,7 +76,7 @@ test("OTP → verified claim → approval → phone login; legacy access and con
   const server = app.listen(0, "127.0.0.1");
   try {
     await db.query(
-      `CREATE TABLE users(id uuid PRIMARY KEY,email text UNIQUE,role text,specialist_id int,onboarding_completed boolean);CREATE TABLE specialists(id int PRIMARY KEY,name text,owner_user_id text);CREATE TABLE claim_requests(id serial PRIMARY KEY,specialist_id int,phone text,status text,token_used_at timestamp,token_expires_at timestamp,claim_token text,resolved_at timestamp);CREATE TABLE specialist_reminders(specialist_id int,claim_request_id int,phone text,reminder_type text,status text,message_text text,dedupe_key text UNIQUE,scheduled_at timestamp);CREATE TABLE analytics_events(event_type text,specialist_id int,anon_id text,source text,metadata jsonb); INSERT INTO specialists VALUES(101,'Тестовый мастер',NULL),(51,'Легаси',NULL),(8,'Старый профиль',NULL),(93,'Занят','owner');INSERT INTO claim_requests(id,specialist_id,phone,status) VALUES(21,51,'7070000002','approved'),(29,8,'7070000003','approved'),(32,93,'7070000004','approved');INSERT INTO users VALUES('00000000-0000-4000-8000-000000000003','fixture@who.kz','specialist',8,true)`,
+      `CREATE TABLE users(id uuid PRIMARY KEY,email text UNIQUE,role text,specialist_id int,onboarding_completed boolean,acquisition jsonb);CREATE TABLE specialists(id serial PRIMARY KEY,name text,owner_user_id text,specialty text,bio text,image_url text,category text DEFAULT 'barber',city text,country text,status text,is_active boolean DEFAULT true,referred_by_specialist_id int,trusted_rating real DEFAULT 0,review_count int DEFAULT 0);CREATE TABLE legal_consents(user_id text,document_type text,document_version text,ip_address text);CREATE TABLE claim_requests(id serial PRIMARY KEY,specialist_id int,phone text,status text,token_used_at timestamp,token_expires_at timestamp,claim_token text,resolved_at timestamp);CREATE TABLE specialist_reminders(specialist_id int,claim_request_id int,phone text,reminder_type text,status text,message_text text,dedupe_key text UNIQUE,scheduled_at timestamp);CREATE TABLE analytics_events(event_type text,specialist_id int,anon_id text,source text,metadata jsonb); INSERT INTO specialists VALUES(101,'Тестовый мастер',NULL),(51,'Легаси',NULL),(8,'Старый профиль',NULL),(93,'Занят','owner');INSERT INTO claim_requests(id,specialist_id,phone,status) VALUES(21,51,'7070000002','approved'),(29,8,'7070000003','approved'),(32,93,'7070000004','approved');INSERT INTO users VALUES('00000000-0000-4000-8000-000000000003','fixture@who.kz','specialist',8,true),('00000000-0000-4000-8000-0000000000ad','admin@fixture.invalid','admin',NULL,true)`,
     );
     await prepareMasterAccess(db, true);
     await prepareMasterAccess(db, true);
@@ -110,7 +110,7 @@ test("OTP → verified claim → approval → phone login; legacy access and con
       (await q("SELECT * FROM claim_requests WHERE specialist_id=101")).length,
       0,
     );
-    assert.equal((await check(v.challengeId, "claim", "000000")).status, 400);
+    assert.equal((await check(v.challengeId, "claim", "0000")).status, 400);
     assert.equal((await check(v.challengeId, "login")).status, 400);
     let results = await Promise.all([
       check(v.challengeId, "claim"),
@@ -238,19 +238,13 @@ test("OTP → verified claim → approval → phone login; legacy access and con
       (await check(v.challengeId, "login")).session.access_token,
       /verified-fixture$/,
     );
-    const missing = await ask("7070000004", "login");
-    assert.equal(sent.has(missing.challengeId), false);
-    assert.equal(
-      (await check(missing.challengeId, "login", "123456")).status,
-      400,
-    );
     await db.query("INSERT INTO specialists VALUES(102,'Дополнительный',NULL)");
     down = true;
     assert.equal((await ask("7070000005", "claim", 102)).status, 503);
     down = false;
     v = await ask("7070000006", "claim", 102);
     for (let i = 0; i < 5; i++)
-      assert.equal((await check(v.challengeId, "claim", "000000")).status, 400);
+      assert.equal((await check(v.challengeId, "claim", "0000")).status, 400);
     assert.equal((await check(v.challengeId, "claim")).status, 400);
     v = await ask("7070000007", "claim", 102);
     await db.query(
@@ -293,10 +287,130 @@ test("OTP → verified claim → approval → phone login; legacy access and con
         .allowed,
       true,
     );
+    // Admin's own number signs in to the admin account by code.
+    await db.query(
+      "UPDATE rateus_private.master_codes SET created_at=now()-interval '2 hours'",
+    );
+    v = await ask("+7 777 190 77 31", "login");
+    let r = await check(v.challengeId, "login");
+    assert.equal(r.kind, "admin");
+    assert.match(r.session.access_token, /0000000000ad$/);
+    // An old @who.kz account gets a login number from the admin panel.
+    await db.query(
+      "INSERT INTO specialists(id,name) VALUES(103,'Старый почтовый');INSERT INTO users VALUES('00000000-0000-4000-8000-000000000103','old@who.kz','specialist',103,true)",
+    );
+    assert.equal((await service.loginPhone(103)).hasAccount, true);
+    await service.setLoginPhone(103, "8 707 000 00 11", "admin-fixture");
+    assert.equal((await service.loginPhone(103)).phone, "+77070000011");
+    await assert.rejects(
+      service.setLoginPhone(101, "7070000011", "admin-fixture"),
+    );
+    await assert.rejects(service.setLoginPhone(102, "7070000012", "x")); // no account
+    v = await ask("7070000011", "login");
+    r = await check(v.challengeId, "login");
+    assert.equal(r.kind, "known");
+    assert.match(r.session.access_token, /000000000103$/);
+    // A new number: the code is sent, then "find yourself" or create a profile.
+    const fresh = await ask("7070000004", "login");
+    assert.equal(sent.has(fresh.challengeId), true);
+    const wrongCode = sent.get(fresh.challengeId) === "1111" ? "2222" : "1111";
+    assert.equal((await check(fresh.challengeId, "login", wrongCode)).status, 400);
+    const created = await check(fresh.challengeId, "login");
+    assert.equal(created.kind, "new");
+    assert.ok(created.ticket);
+    assert.equal(
+      (await post("unowned", { ticket: "bad.ticket-value", q: "Доп" })).status,
+      401,
+    );
+    const found = await post("unowned", { ticket: created.ticket, q: "Доп" }); // fixture cluster has C locale
+    assert.deepEqual(
+      found.profiles.map((p: { id: number }) => p.id),
+      [102],
+    );
+    assert.equal(
+      (await post("unowned", { ticket: created.ticket, q: "", prefer: 93 }))
+        .profiles[0].owned,
+      true,
+    );
+    const profileBody = {
+      ticket: created.ticket,
+      anonId: "fixture-anon",
+      city: "Астана",
+      category: "manicure",
+    };
+    assert.equal(
+      (await post("create-profile", { ...profileBody, name: "А" })).status,
+      400,
+    );
+    const made = await post("create-profile", {
+      ...profileBody,
+      name: "Новый Специалист",
+      attribution: { source: "ig" },
+    });
+    assert.equal(made.status, 200);
+    assert.match(made.session.access_token, /^fixture-access-/);
+    const [ns] = await q(
+      `SELECT s.*,u.role,u.onboarding_completed,u.acquisition FROM specialists s JOIN users u ON u.id::text=s.owner_user_id WHERE s.id=${made.specialistId}`,
+    );
+    assert.equal(ns.status, "pending");
+    assert.equal(ns.is_active, false);
+    assert.equal(ns.city, "Астана");
+    assert.equal(ns.role, "specialist");
+    assert.deepEqual(ns.acquisition, { source: "ig" });
+    assert.equal(
+      (await q(`SELECT * FROM legal_consents WHERE user_id='${ns.owner_user_id}'`))
+        .length,
+      3,
+    );
+    // The same verified number can't create a second profile; it now signs in directly.
+    assert.equal(
+      (await post("create-profile", { ...profileBody, name: "Дубль" })).status,
+      409,
+    );
+    await db.query(
+      "UPDATE rateus_private.master_codes SET created_at=now()-interval '61 seconds'",
+    );
+    v = await ask("7070000004", "login");
+    r = await check(v.challengeId, "login");
+    assert.equal(r.kind, "known");
+    // "This is me" on an unowned profile becomes a pending claim for the admin.
+    v = await ask("7070000020", "login");
+    const other = await check(v.challengeId, "login");
+    const me = await post("this-is-me", {
+      ticket: other.ticket,
+      specialistId: 102,
+      anonId: "fixture-anon",
+    });
+    assert.match(me.message, /Заявка отправлена/);
+    assert.equal(
+      (
+        await q(
+          "SELECT * FROM claim_requests WHERE specialist_id=102 AND status='pending'",
+        )
+      ).length,
+      1,
+    );
+    const events = await q("SELECT * FROM analytics_events");
+    for (const e of [
+      "login_code_requested",
+      "login_code_entered",
+      "login_success",
+      "login_profile_created",
+      "login_claim_this_is_me",
+    ])
+      assert.ok(
+        events.some((x) => x.event_type === e),
+        e,
+      );
+    assert.ok(
+      events.some(
+        (x) => x.event_type === "login_success" && x.metadata.kind === "new",
+      ),
+    );
     assert.ok(
       (await q("SELECT * FROM analytics_events")).every(
         (e) =>
-          e.specialist_id &&
+          (e.specialist_id || e.event_type.startsWith("login_")) &&
           e.anon_id &&
           !JSON.stringify(e.metadata).includes("fixture-access"),
       ),

@@ -204,7 +204,7 @@ export default function HowTrustWorksPage() {
             <p className="text-muted-foreground text-sm">
               Добавьте себя и начните формировать доверие через реальную работу.
             </p>
-            <Link href="/specialist-signup">
+            <Link href="/login?placement=direct">
               <Button data-testid="button-specialist-signup-cta">
                 Зарегистрироваться
               </Button>

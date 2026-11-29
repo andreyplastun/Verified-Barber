@@ -1,40 +1,21 @@
-import { useState } from "react";
 import { Link, useLocation } from "wouter";
 import { Home, ShieldCheck, LogIn, LogOut, User, UserCheck } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/contexts/AuthContext";
-import { signOut, getCurrentUserWithRole } from "@/lib/auth";
-import { AuthModal } from "./auth/AuthModal";
+import { signOut } from "@/lib/auth";
 import { queryClient } from "@/lib/queryClient";
 import { useQuery } from "@tanstack/react-query";
-import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { MasterPhoneForm } from "./MasterPhoneForm";
-import { getAttribution } from "@/lib/attribution";
+import { getAttribution, loginUrl } from "@/lib/attribution";
 import { trackEvent } from "@/lib/analytics";
 
 export function Navigation() {
-  const [location, setLocation] = useLocation();
-  const { authUser, currentUser, refetchUser, loading } = useAuth();
-  const [authModalOpen, setAuthModalOpen] = useState(false);
-  const [claimModalOpen, setClaimModalOpen] = useState(false);
+  const [location] = useLocation();
+  const { authUser, currentUser, loading } = useAuth();
 
   const handleLogout = async () => {
     await signOut();
     queryClient.clear();
     window.location.href = "/login";
-  };
-
-  const handleLoginSuccess = async () => {
-    await refetchUser();
-    const userWithRole = await getCurrentUserWithRole();
-    if (userWithRole?.role === 'specialist') {
-      setLocation('/specialist-dashboard');
-    } else if (userWithRole?.role === 'admin') {
-      setLocation('/admin-dashboard');
-    } else {
-      setLocation('/');
-    }
   };
 
   const specialistMatch = location.match(/^\/specialist\/(\d+)$/);
@@ -97,14 +78,15 @@ export function Navigation() {
           })}
 
           {showClaimButton && (
-            <button
-              onClick={() => {trackEvent("claim_cta_click",{specialistId:specialistId!});setClaimModalOpen(true)}}
+            <Link
+              href={loginUrl(getAttribution(), "claim", specialistId!)}
+              onClick={() => trackEvent("claim_cta_click",{specialistId:specialistId!})}
               className="flex flex-col items-center justify-center space-y-1 w-16 h-full cursor-pointer transition-colors duration-200 text-muted-foreground hover:text-foreground"
               data-testid="button-claim-profile"
             >
               <UserCheck className="w-6 h-6" strokeWidth={2} />
               <span className="text-[10px] font-medium leading-tight text-center">Забрать управление{'\n'}профилем</span>
-            </button>
+            </Link>
           )}
 
           {loading ? (
@@ -123,7 +105,7 @@ export function Navigation() {
             </button>
           ) : (
             <Link
-              href="/login"
+              href={loginUrl(getAttribution(), "nav")}
               onClick={() => {
                 if (location !== "/specialists") return;
                 const utm = getAttribution();
@@ -139,28 +121,6 @@ export function Navigation() {
         </div>
       </nav>
 
-      <AuthModal 
-        isOpen={authModalOpen} 
-        onClose={() => setAuthModalOpen(false)}
-        onSuccess={handleLoginSuccess}
-      />
-
-      <Dialog
-        open={claimModalOpen}
-        onOpenChange={(open) => {
-          setClaimModalOpen(open);
-        }}
-      >
-        <DialogContent className="sm:max-w-sm" data-testid="modal-navigation-claim">
-          <DialogHeader>
-            <DialogTitle>Забрать управление профилем</DialogTitle>
-            <DialogDescription>
-              Подтвердите свой номер кодом в WhatsApp, затем администратор проверит заявку.
-            </DialogDescription>
-          </DialogHeader>
-          {specialistId && <MasterPhoneForm specialistId={specialistId}/>}
-        </DialogContent>
-      </Dialog>
     </>
   );
 }

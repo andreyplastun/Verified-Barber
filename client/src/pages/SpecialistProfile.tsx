@@ -16,7 +16,7 @@ import { BookingButton } from "@/components/BookingButton";
 import { SpecialistPhoto } from "@/components/specialist-photo";
 import { AnimatedRating, AnimatedStar, reviewCardVariants, FadeIn, Confetti } from "@/components/ui/animations";
 import type { Booking, SpecialistPhoto as SpecialistPhotoRecord } from "@shared/schema";
-import {MasterPhoneForm} from "@/components/MasterPhoneForm";
+import { getAttribution, loginUrl } from "@/lib/attribution";
 import {trackEvent} from "@/lib/analytics";
 
 export default function SpecialistProfile() {
@@ -272,7 +272,7 @@ export default function SpecialistProfile() {
           {specialist.bio && (
             <div className="mt-4 pt-4 border-t border-border">
               <p className="text-[10px] font-medium text-muted-foreground/60 uppercase tracking-wide mb-1.5">
-                О мастере
+                О специалисте
               </p>
               <p className="text-xs text-muted-foreground/60 leading-relaxed">
                 {specialist.bio}
@@ -304,8 +304,8 @@ export default function SpecialistProfile() {
           </div>
         </div>
 
-        {showClaimButton && <div className="mt-4 flex items-center justify-between gap-3 bg-card rounded-2xl p-4 border" data-testid="claim-profile-banner"><span>Это ваш профиль?</span><Button onClick={()=>{trackEvent('claim_cta_click',{specialistId:id});setShowClaimModal(true)}} data-testid="button-claim-profile">Забрать</Button></div>}
-        <Dialog open={showClaimModal} onOpenChange={open=>{if(!open)dismissClaimModal()}}><DialogContent data-testid="modal-claim-profile"><DialogHeader><DialogTitle>Забрать управление профилем</DialogTitle><DialogDescription>Подтвердите свой номер кодом в WhatsApp, затем администратор проверит заявку.</DialogDescription></DialogHeader><MasterPhoneForm specialistId={id}/></DialogContent></Dialog>
+        {showClaimButton && <div className="mt-4 flex items-center justify-between gap-3 bg-card rounded-2xl p-4 border" data-testid="claim-profile-banner"><span>Это ваш профиль?</span><Button asChild data-testid="button-claim-profile"><Link href={loginUrl(getAttribution(),"claim",id)} onClick={()=>trackEvent('claim_cta_click',{specialistId:id})}>Забрать</Link></Button></div>}
+        <Dialog open={showClaimModal} onOpenChange={open=>{if(!open)dismissClaimModal()}}><DialogContent data-testid="modal-claim-profile"><DialogHeader><DialogTitle>Забрать управление профилем</DialogTitle><DialogDescription>Войдите по номеру WhatsApp, найдите этот профиль и нажмите «Это я». Администратор проверит заявку.</DialogDescription></DialogHeader><Button asChild className="w-full"><Link href={loginUrl(getAttribution(),"claim",id)} onClick={()=>{trackEvent('claim_cta_click',{specialistId:id});dismissClaimModal()}} data-testid="button-claim-modal-login">Войти по номеру WhatsApp</Link></Button></DialogContent></Dialog>
 
         {/* Work Photos Gallery */}
         {workPhotos.length > 0 && (
