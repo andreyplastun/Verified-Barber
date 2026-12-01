@@ -95,6 +95,6 @@ test("Almaty day/night cadence and opening boundary; safe bootstrap and overlap"
   assert.equal(nextAltegioSyncAt(at("2026-11-24T03:30:00Z")),at("2026-11-24T04:00:00Z"));
   const now=new Date("2026-11-24T12:00:00Z");
   assert.equal(altegioChangeWindow(null,now).startDate,"2026-11-23");
-  assert.equal(altegioChangeWindow("2026-11-24T11:30:00Z",now).changedAfter,"2026-11-24T11:20:00.000Z");
+  assert.equal(altegioChangeWindow("2026-11-24T11:30:00Z",now).changedAfter,"2026-11-24T08:30:00.000Z");
   assert.equal(altegioChangeWindow("garbage",now).includeDeleted,true);
 });

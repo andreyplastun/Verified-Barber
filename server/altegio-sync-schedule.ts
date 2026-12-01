@@ -9,12 +9,19 @@ export function nextAltegioSyncAt(now: number): number {
   return now < opening ? Math.min(next, opening) : next;
 }
 
+/**
+ * Altegio filters changed_after about an hour off from the change time it reports
+ * (confirmed live 2026-12-01: a 09:37+05 change was invisible to changed_after=04:21Z).
+ * With a 10-minute overlap every 30-minute cycle missed all changes, so attended
+ * visits were never completed. Re-reading a few hours is idempotent.
+ */
+export const ALTEGIO_CHANGE_OVERLAP_MS = 3 * 3600000;
 export function altegioChangeWindow(cursor: string | null, now: Date) {
   const parsed = cursor ? Date.parse(cursor) : NaN;
   return {
     changedBefore: now.toISOString(),
     ...(Number.isFinite(parsed) && parsed <= now.getTime()
-      ? { changedAfter: new Date(parsed - 10 * 60000).toISOString() }
+      ? { changedAfter: new Date(parsed - ALTEGIO_CHANGE_OVERLAP_MS).toISOString() }
       : { startDate: new Date(now.getTime() - 86400000).toISOString().slice(0, 10) }),
     includeDeleted: true,
   };
