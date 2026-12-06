@@ -1742,35 +1742,12 @@ export async function cancelAltegioRecord(recordId: number, recordHash: string):
 }
 
 
-const branchConnectedCache = new Map<number, { value: boolean; at: number }>();
-/**
- * A location is "connected" when our user token can read its records, so the
- * periodic sync will see attendance and complete the visit. Cached for an hour;
- * any error (403 subscription/no rights, network) counts as not connected.
- */
-export async function isAltegioBranchConnected(locationId: number): Promise<boolean> {
-  const cached = branchConnectedCache.get(locationId);
-  if (cached && Date.now() - cached.at < 3600000) return cached.value;
-  const config = getConfig();
-  let value = false;
-  if (config) {
-    try {
-      const today = new Date().toISOString().slice(0, 10);
-      const r = await fetch(`${ALTEGIO_BASE_URL}/records/${locationId}?start_date=${today}&end_date=${today}&count=1`, {
-        headers: getHeaders(config), signal: AbortSignal.timeout(10000),
-      });
-      const body: any = await r.json().catch(() => null);
-      value = r.ok && body?.success === true;
-    } catch { value = false; }
-  }
-  branchConnectedCache.set(locationId, { value, at: Date.now() });
-  return value;
-}
-
 async function partnerGet(path: string): Promise<any> {
   const r = await fetch(`${ALTEGIO_BASE_URL}/${path}`, { headers: partnerOnlyHeaders(), signal: AbortSignal.timeout(15000) });
   const body: any = await r.json().catch(() => null);
-  if (!r.ok || !body?.success) throw new Error(`Altegio ${path.split("/")[0]}: HTTP ${r.status}`);
+  if (!r.ok || !body?.success) {
+    throw Object.assign(new Error(`Altegio ${path.split("/")[0]}: HTTP ${r.status} ${body?.meta?.message || ""}`.trim()), { status: r.status });
+  }
   return body.data;
 }
 

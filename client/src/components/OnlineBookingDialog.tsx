@@ -23,8 +23,8 @@ async function getJson(url: string) {
 }
 
 /** Client self-booking: service → date → time → name, WhatsApp and consent. */
-export function OnlineBookingDialog({ specialistId, services, open, onOpenChange }: {
-  specialistId: number; services: OnlineService[]; open: boolean; onOpenChange: (v: boolean) => void;
+export function OnlineBookingDialog({ specialistId, specialistName, open, onOpenChange }: {
+  specialistId: number; specialistName: string; open: boolean; onOpenChange: (v: boolean) => void;
 }) {
   const [service, setService] = useState<OnlineService | null>(null);
   const [date, setDate] = useState<string | null>(null);
@@ -33,6 +33,14 @@ export function OnlineBookingDialog({ specialistId, services, open, onOpenChange
   const [phone, setPhone] = useState("+7");
   const [consent, setConsent] = useState(false);
   const base = `/api/specialists/${specialistId}/online-booking`;
+
+  const servicesQuery = useQuery<{ services: OnlineService[] }>({
+    queryKey: [base, "services"],
+    queryFn: () => getJson(`${base}/services`),
+    enabled: open,
+    staleTime: 5 * 60 * 1000,
+  });
+  const services = servicesQuery.data?.services ?? [];
 
   const dates = useQuery<{ dates: string[] }>({
     queryKey: [base, "dates", service?.id],
@@ -49,7 +57,7 @@ export function OnlineBookingDialog({ specialistId, services, open, onOpenChange
       const r = await fetch(base, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ serviceId: service!.id, datetime: slot!.datetime, name, phone, waConsent: consent }),
+        body: JSON.stringify({ serviceId: service!.id, datetime: slot!.datetime, fullname: name.trim(), phone, waConsent: consent }),
       });
       const body = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(body.message || "Не удалось записаться");
@@ -80,11 +88,15 @@ export function OnlineBookingDialog({ specialistId, services, open, onOpenChange
           <div className="text-center space-y-3 py-4" data-testid="block-booking-success">
             <CheckCircle2 className="w-12 h-12 mx-auto text-primary" />
             <p className="font-semibold">Вы записаны</p>
+            <p className="text-sm text-muted-foreground">Мастер: {specialistName}</p>
             <p className="text-sm text-muted-foreground">{service?.title}, {date && fmtDate(date)} в {slot?.time}</p>
             <Button className="w-full" onClick={() => onOpenChange(false)}>Хорошо</Button>
           </div>
         ) : !service ? (
-          <ul className="space-y-2">
+          servicesQuery.isLoading ? <p className="text-sm text-muted-foreground">Загружаем услуги…</p>
+          : servicesQuery.error ? <p className="text-sm text-destructive">{(servicesQuery.error as Error).message}</p>
+          : !services.length ? <p className="text-sm text-muted-foreground">Нет услуг для онлайн-записи</p>
+          : <ul className="space-y-2">
             {services.map((s) => (
               <li key={s.id}>
                 <button type="button" onClick={() => setService(s)} className="w-full text-left rounded-xl border p-3 hover:bg-muted/50" data-testid={`button-service-${s.id}`}>
@@ -126,7 +138,7 @@ export function OnlineBookingDialog({ specialistId, services, open, onOpenChange
             <label className="flex items-start gap-2 text-xs text-muted-foreground">
               <Checkbox checked={consent} onCheckedChange={(v) => setConsent(v === true)} className="mt-0.5" data-testid="checkbox-booking-consent" />
               <span>
-                Соглашаюсь получать сообщения от Rateus в WhatsApp о записи и визите и принимаю{" "}
+                Соглашаюсь получать сообщения от Rateus в WhatsApp. Принимаю{" "}
                 <Link href="/terms" className="underline">условия</Link> и{" "}
                 <Link href="/privacy" className="underline">политику конфиденциальности</Link>.
               </span>

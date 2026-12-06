@@ -150,27 +150,7 @@ app.use((req, res, next) => {
     ALTER TABLE analytics_events ADD COLUMN IF NOT EXISTS metadata jsonb;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS acquisition jsonb;
     ALTER TABLE bookings ADD COLUMN IF NOT EXISTS altegio_record_hash text;
-    CREATE TABLE IF NOT EXISTS booking_intents (
-      id SERIAL PRIMARY KEY,
-      specialist_id INTEGER NOT NULL,
-      location_id INTEGER NOT NULL,
-      staff_id INTEGER NOT NULL,
-      service_id INTEGER NOT NULL,
-      service_title TEXT,
-      appointment_time TIMESTAMP NOT NULL,
-      customer_name TEXT NOT NULL,
-      phone TEXT NOT NULL,
-      wa_consent_at TIMESTAMP NOT NULL,
-      ip TEXT,
-      status TEXT NOT NULL DEFAULT 'new',
-      branch_connected BOOLEAN,
-      altegio_record_id INTEGER,
-      altegio_record_hash TEXT,
-      booking_id INTEGER,
-      error TEXT,
-      created_at TIMESTAMP NOT NULL DEFAULT NOW()
-    );
-    CREATE INDEX IF NOT EXISTS booking_intents_phone_created_idx ON booking_intents(phone, created_at);
+    ALTER TABLE bookings ADD COLUMN IF NOT EXISTS wa_consent_at timestamp;
   `);
   // Auto-migrate: ensure all new columns exist BEFORE any queries
   try {

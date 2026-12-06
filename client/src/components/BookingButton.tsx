@@ -1,5 +1,7 @@
+import { useState } from "react";
 import { Calendar, MessageCircle, Instagram, Phone } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { OnlineBookingDialog } from "@/components/OnlineBookingDialog";
 
 type Channel = "booking_url" | "whatsapp" | "instagram" | "phone";
 
@@ -11,6 +13,8 @@ interface BookingButtonProps {
     bookingUrl?: string | null;
     whatsapp?: string | null;
     instagram?: string | null;
+    altegioCompanyId?: number | null;
+    altegioStaffId?: number | null;
   };
   variant?: "default" | "feed" | "profile";
   className?: string;
@@ -73,7 +77,39 @@ function resolveChannel(s: BookingButtonProps["specialist"]): {
   return null;
 }
 
-export function BookingButton({ specialist, variant = "default", className = "" }: BookingButtonProps) {
+export function BookingButton(props: BookingButtonProps) {
+  const { specialist, variant = "default" } = props;
+  // Masters mapped to Altegio: the profile button opens booking inside Rateus.
+  if (variant === "profile" && specialist.altegioCompanyId && specialist.altegioStaffId) {
+    return <RateusBookingButton {...props} />;
+  }
+  return <ExternalBookingButton {...props} />;
+}
+
+function RateusBookingButton({ specialist, className = "" }: BookingButtonProps) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className={`mb-4 flex justify-center ${className}`}>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="inline-flex items-center justify-center gap-2 whitespace-nowrap transition-all duration-150 hover:opacity-[0.94] active:scale-[0.99]"
+        style={{
+          height: 48, paddingInline: 20, background: "#F4F5F7", border: "1px solid #E5E7EB",
+          borderRadius: 14, color: "#111827", fontWeight: 600, width: "fit-content", maxWidth: 320,
+        }}
+        data-testid={`button-book-rateus-${specialist.id}`}
+      >
+        <Calendar size={18} style={{ color: "#111827" }} />
+        <span className="text-[15px] leading-none">Записаться</span>
+        <span className="text-[14px] leading-none" style={{ color: "rgba(17, 24, 39, 0.65)", fontWeight: 500 }}>онлайн</span>
+      </button>
+      <OnlineBookingDialog specialistId={specialist.id} specialistName={specialist.name} open={open} onOpenChange={setOpen} />
+    </div>
+  );
+}
+
+function ExternalBookingButton({ specialist, variant = "default", className = "" }: BookingButtonProps) {
   const resolved = resolveChannel(specialist);
   if (!resolved) return null;
   const { href, label, channel, Icon } = resolved;
