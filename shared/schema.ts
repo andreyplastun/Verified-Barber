@@ -148,6 +148,8 @@ export const bookings = pgTable("bookings", {
   status: text("status", { enum: ["scheduled", "ready_to_complete", "payment_pending", "payment_requested", "completed", "cancelled"] }).default("scheduled").notNull(),
   hasReview: boolean("has_review").default(false).notNull(),
   altegioAppointmentId: integer("altegio_appointment_id"),
+  /** Needed to cancel a record created via book_record (client-side DELETE /user/records). */
+  altegioRecordHash: text("altegio_record_hash"),
   altegioStaffId: integer("altegio_staff_id"),
   updatedFrom: text("updated_from"),
   altegioSyncStatus: text("altegio_sync_status"),

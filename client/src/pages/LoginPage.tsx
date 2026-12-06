@@ -201,6 +201,11 @@ export default function LoginPage() {
               <Button type="submit" className="w-full h-12 text-base" disabled={busy || !phone.trim()} data-testid="button-get-code">
                 {busy ? "Отправляем…" : "Получить код"}
               </Button>
+              <p className="text-xs text-muted-foreground text-center" data-testid="text-login-consent">
+                Нажимая кнопку, вы принимаете <Link href="/terms" className="underline">условия</Link>,{" "}
+                <Link href="/privacy" className="underline">политику конфиденциальности</Link> и{" "}
+                <Link href="/offer" className="underline">оферту</Link> и соглашаетесь получать сообщения от Rateus в WhatsApp.
+              </p>
             </form>
 
             <div className="mt-10 rounded-2xl border bg-muted/40 p-4 space-y-3" data-testid="block-client-catalog">
@@ -528,7 +533,8 @@ function CreateProfile({
       </Button>
       <p className="text-xs text-muted-foreground text-center">
         Нажимая кнопку, вы принимаете <Link href="/terms" className="underline">условия</Link>,{" "}
-        <Link href="/privacy" className="underline">политику конфиденциальности</Link> и <Link href="/offer" className="underline">оферту</Link>.
+        <Link href="/privacy" className="underline">политику конфиденциальности</Link> и <Link href="/offer" className="underline">оферту</Link>{" "}
+        и соглашаетесь получать сообщения от Rateus в WhatsApp.
       </p>
       <button type="button" onClick={onBack} className="block mx-auto text-sm text-muted-foreground underline">
         Назад к поиску

@@ -149,6 +149,7 @@ app.use((req, res, next) => {
   await pool.query(`
     ALTER TABLE analytics_events ADD COLUMN IF NOT EXISTS metadata jsonb;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS acquisition jsonb;
+    ALTER TABLE bookings ADD COLUMN IF NOT EXISTS altegio_record_hash text;
   `);
   // Auto-migrate: ensure all new columns exist BEFORE any queries
   try {

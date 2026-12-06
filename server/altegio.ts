@@ -1684,3 +1684,59 @@ export async function deleteAltegioAppointment(
     return { success: false, error: err.message };
   }
 }
+
+
+function partnerOnlyHeaders() {
+  const partnerToken = process.env.ALTEGIO_PARTNER_TOKEN || getConfig()?.partnerToken;
+  if (!partnerToken) throw new Error("ALTEGIO_PARTNER_TOKEN missing");
+  return {
+    "Accept": "application/vnd.api.v2+json",
+    "Content-Type": "application/json",
+    "Authorization": `Bearer ${partnerToken}`,
+  };
+}
+
+/**
+ * Creates a client record via the public online-booking API (partner token only).
+ * Not wired to any route yet. Altegio rejects missing email in practice, so a
+ * technical address is substituted. record_hash is required later to cancel.
+ */
+export async function createAltegioRecord(params: {
+  locationId: number; staffId: number; serviceId: number; datetime: string;
+  phone: string; fullname: string; email?: string | null; bookingId?: number;
+}): Promise<{ recordId: number; recordHash: string }> {
+  const digits = params.phone.replace(/\D/g, "");
+  const email = params.email?.trim() || `noreply+${digits}@rateus.kz`;
+  const response = await fetch(`${ALTEGIO_BASE_URL}/book_record/${params.locationId}`, {
+    method: "POST",
+    headers: partnerOnlyHeaders(),
+    signal: AbortSignal.timeout(20000),
+    body: JSON.stringify({
+      phone: digits, fullname: params.fullname, email,
+      appointments: [{ id: 1, services: [params.serviceId], staff_id: params.staffId, datetime: params.datetime }],
+    }),
+  });
+  const body: any = await response.json().catch(() => null);
+  const created = Array.isArray(body?.data) ? body.data[0] : null;
+  if (!response.ok || !body?.success || !created?.record_id || !created?.record_hash) {
+    throw new Error(`Altegio book_record failed: HTTP ${response.status} ${body?.meta?.message || ""}`.trim());
+  }
+  const recordId = Number(created.record_id);
+  const recordHash = String(created.record_hash);
+  if (params.bookingId != null) {
+    await db.update(bookings)
+      .set({ altegioAppointmentId: recordId, altegioRecordHash: recordHash, altegioStaffId: params.staffId })
+      .where(eq(bookings.id, params.bookingId));
+  }
+  return { recordId, recordHash };
+}
+
+/** Cancels a record created by createAltegioRecord (client method; location DELETE returns 403). */
+export async function cancelAltegioRecord(recordId: number, recordHash: string): Promise<void> {
+  const response = await fetch(`${ALTEGIO_BASE_URL}/user/records/${recordId}/${encodeURIComponent(recordHash)}`, {
+    method: "DELETE",
+    headers: partnerOnlyHeaders(),
+    signal: AbortSignal.timeout(20000),
+  });
+  if (!response.ok) throw new Error(`Altegio cancel failed: HTTP ${response.status}`);
+}

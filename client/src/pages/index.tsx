@@ -224,6 +224,12 @@ export default function SpecialistList() {
               Запишись к проверенным специалистам
             </p>
           </div>
+          <div className="flex items-center gap-1 shrink-0">
+          {!loading && role !== 'specialist' && (
+            <Button asChild size="sm" data-testid="button-i-am-master">
+              <Link href="/login">Я мастер</Link>
+            </Button>
+          )}
           <Button
             variant="ghost"
             size="sm"
@@ -235,6 +241,7 @@ export default function SpecialistList() {
             Фильтры
             <ChevronDown size={14} className={`ml-1 transition-transform ${showFilters ? 'rotate-180' : ''}`} />
           </Button>
+          </div>
         </div>
 
         {/* Search by name */}
