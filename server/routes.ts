@@ -30,6 +30,7 @@ import { InvalidPhotoError, PhotoProcessingBusyError } from "./photo-processing"
 import { syncWithRetry, syncBookingToAltegio, isAltegioConfigured, fetchAltegioStaffList, checkAltegioHealth, manualRetrySync, cancelRetry, autoMapAltegioStaff, syncUpcomingAppointments, clearConfigCache, initAltegioConfig, resolveBookform, verifyAltegioCompany } from "./altegio";
 import { normalizePhone, resolveClientIdentity, handlePhoneAppearedLater, isValidKzPhone } from "./client-identity";
 import { isOwnPhoneBooking, OWN_PHONE_BOOKING_MESSAGE } from "./own-phone-booking";
+import { registerClientBookingRoutes } from "./client-booking";
 import { getAltegioInvalidatedBookingStatus } from "./altegio-attendance-policy";
 import { db } from "./db";
 import { sql, eq } from "drizzle-orm";
@@ -545,6 +546,7 @@ export async function registerRoutes(
     const c=await storage.getClaimRequestById(id); if(c){const s=await storage.getSpecialist(c.specialistId);if(s)await notifyAdminNewClaim(c,s.name);}
   });
   masterAccessRoutes(app, masterAccess);
+  registerClientBookingRoutes(app);
   masterLoginPhoneAdminRoutes(app, masterAccess, async (uid) => (await storage.getUser(uid))?.role === "admin");
 
   // The new presence protocol is opt-in per booking, not a retrofit of old links.
@@ -2511,6 +2513,7 @@ export async function registerRoutes(
         'master_landing_view',
         'master_landing_cta_click',
         'claim_cta_click',
+        'online_booking_created',
         'create_profile_click',
         'find_in_catalog_click',
         'login_click',

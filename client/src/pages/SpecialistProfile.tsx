@@ -18,6 +18,7 @@ import { AnimatedRating, AnimatedStar, reviewCardVariants, FadeIn, Confetti } fr
 import type { Booking, SpecialistPhoto as SpecialistPhotoRecord } from "@shared/schema";
 import { getAttribution, loginUrl } from "@/lib/attribution";
 import {trackEvent} from "@/lib/analytics";
+import { OnlineBookingDialog, type OnlineService } from "@/components/OnlineBookingDialog";
 
 export default function SpecialistProfile() {
   const [, params] = useRoute("/specialist/:id");
@@ -25,6 +26,16 @@ export default function SpecialistProfile() {
   const { currentUser } = useAuth();
   const { toast } = useToast();
   const { data: specialist, isLoading } = useSpecialist(id, currentUser?.id);
+  const [onlineBookingOpen, setOnlineBookingOpen] = useState(false);
+  const { data: onlineBooking } = useQuery<{ available: boolean; services: OnlineService[] }>({
+    queryKey: ['/api/specialists', id, 'online-booking'],
+    queryFn: async () => {
+      const res = await fetch(`/api/specialists/${id}/online-booking`);
+      return res.ok ? res.json() : { available: false, services: [] };
+    },
+    enabled: id > 0,
+    staleTime: 5 * 60 * 1000,
+  });
 
   const { data: claimStatus } = useQuery<{ isClaimed: boolean; suggestClaim?: boolean; hasOwner?: boolean }>({
     queryKey: ['/api/specialists', id, 'claim-status', currentUser?.id ?? 'anon'],
@@ -300,7 +311,17 @@ export default function SpecialistProfile() {
 
           {/* Booking button — after bio so user reads first, then books */}
           <div style={{ marginTop: 20 }}>
-            <BookingButton specialist={specialist as any} variant="profile" />
+            {onlineBooking?.available ? (
+              <>
+                <Button className="w-full h-12 text-base" onClick={() => setOnlineBookingOpen(true)} data-testid="button-online-booking">
+                  <Calendar className="w-4 h-4 mr-2" />
+                  Записаться онлайн
+                </Button>
+                <OnlineBookingDialog specialistId={id} services={onlineBooking.services} open={onlineBookingOpen} onOpenChange={setOnlineBookingOpen} />
+              </>
+            ) : (
+              <BookingButton specialist={specialist as any} variant="profile" />
+            )}
           </div>
         </div>
 

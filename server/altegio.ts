@@ -1740,3 +1740,55 @@ export async function cancelAltegioRecord(recordId: number, recordHash: string):
   });
   if (!response.ok) throw new Error(`Altegio cancel failed: HTTP ${response.status}`);
 }
+
+
+const branchConnectedCache = new Map<number, { value: boolean; at: number }>();
+/**
+ * A location is "connected" when our user token can read its records, so the
+ * periodic sync will see attendance and complete the visit. Cached for an hour;
+ * any error (403 subscription/no rights, network) counts as not connected.
+ */
+export async function isAltegioBranchConnected(locationId: number): Promise<boolean> {
+  const cached = branchConnectedCache.get(locationId);
+  if (cached && Date.now() - cached.at < 3600000) return cached.value;
+  const config = getConfig();
+  let value = false;
+  if (config) {
+    try {
+      const today = new Date().toISOString().slice(0, 10);
+      const r = await fetch(`${ALTEGIO_BASE_URL}/records/${locationId}?start_date=${today}&end_date=${today}&count=1`, {
+        headers: getHeaders(config), signal: AbortSignal.timeout(10000),
+      });
+      const body: any = await r.json().catch(() => null);
+      value = r.ok && body?.success === true;
+    } catch { value = false; }
+  }
+  branchConnectedCache.set(locationId, { value, at: Date.now() });
+  return value;
+}
+
+async function partnerGet(path: string): Promise<any> {
+  const r = await fetch(`${ALTEGIO_BASE_URL}/${path}`, { headers: partnerOnlyHeaders(), signal: AbortSignal.timeout(15000) });
+  const body: any = await r.json().catch(() => null);
+  if (!r.ok || !body?.success) throw new Error(`Altegio ${path.split("/")[0]}: HTTP ${r.status}`);
+  return body.data;
+}
+
+export interface BookableService { id: number; title: string; priceMin: number | null; priceMax: number | null; durationMinutes: number | null }
+export async function fetchBookableServices(locationId: number, staffId: number): Promise<BookableService[]> {
+  const data = await partnerGet(`book_services/${locationId}?staff_id=${staffId}`);
+  const services = data?.services ?? (Array.isArray(data) ? data : []);
+  return services.filter((s: any) => s?.id && s?.title).map((s: any) => ({
+    id: Number(s.id), title: String(s.title),
+    priceMin: s.price_min ?? null, priceMax: s.price_max ?? null,
+    durationMinutes: s.seance_length ? Math.round(Number(s.seance_length) / 60) : null,
+  }));
+}
+export async function fetchBookableDates(locationId: number, staffId: number, serviceId: number): Promise<string[]> {
+  const data = await partnerGet(`book_dates/${locationId}?staff_id=${staffId}&service_ids[]=${serviceId}`);
+  return Array.isArray(data?.booking_dates) ? data.booking_dates.map(String) : [];
+}
+export async function fetchBookableTimes(locationId: number, staffId: number, serviceId: number, date: string): Promise<Array<{ time: string; datetime: string }>> {
+  const data = await partnerGet(`book_times/${locationId}/${staffId}/${date}?service_ids[]=${serviceId}`);
+  return (Array.isArray(data) ? data : []).map((t: any) => ({ time: String(t.time), datetime: String(t.datetime) }));
+}

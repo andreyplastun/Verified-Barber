@@ -741,3 +741,29 @@ export const insertRatingThemeSchema = createInsertSchema(ratingTheme).omit({
 
 export type RatingTheme = typeof ratingTheme.$inferSelect;
 export type InsertRatingTheme = z.infer<typeof insertRatingThemeSchema>;
+
+
+/** Client self-booking through Rateus (Altegio book_record). Consent to WhatsApp is mandatory. */
+export const bookingIntents = pgTable("booking_intents", {
+  id: serial("id").primaryKey(),
+  specialistId: integer("specialist_id").notNull(),
+  locationId: integer("location_id").notNull(),
+  staffId: integer("staff_id").notNull(),
+  serviceId: integer("service_id").notNull(),
+  serviceTitle: text("service_title"),
+  appointmentTime: timestamp("appointment_time").notNull(),
+  customerName: text("customer_name").notNull(),
+  phone: text("phone").notNull(),
+  waConsentAt: timestamp("wa_consent_at").notNull(),
+  ip: text("ip"),
+  /** new → booked | failed */
+  status: text("status").notNull().default("new"),
+  /** true: our user token reads this location, attendance completes the visit; false: presence flow. */
+  branchConnected: boolean("branch_connected"),
+  altegioRecordId: integer("altegio_record_id"),
+  altegioRecordHash: text("altegio_record_hash"),
+  bookingId: integer("booking_id"),
+  error: text("error"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+export type BookingIntent = typeof bookingIntents.$inferSelect;
