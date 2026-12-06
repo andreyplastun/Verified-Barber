@@ -5033,6 +5033,9 @@ ${magicLink}`;
   app.post("/api/webhooks/assistbot-delivery", async (req, res) => {
     try {
       const body = req.body || {};
+      const cbId = String(body.id || body.message_id || body.uid || body?.data?.id || "");
+      // Login codes and claim invites carry secrets; never log or store their callbacks.
+      if (/^rateus(_auth_|-claim-invite-)/.test(cbId)) return res.json({ ok: true });
       const rawStr = JSON.stringify(body).substring(0, 1000);
       console.log(`[ASSISTBOT_WEBHOOK] Delivery callback received: ${rawStr}`);
 

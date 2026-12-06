@@ -45,6 +45,8 @@ export const providers: Providers = {
         text: `Код Rateus: ${code}. Действует 10 минут. Никому не сообщайте код.`,
         salon: "",
         type: "sms",
+        // AssistBot now rejects sends without it (HTTP 400, field delivery_callback_url).
+        delivery_callback_url: "https://www.rateus.kz/api/webhooks/assistbot-delivery",
       }),
     });
     // AssistBot answers successful sends from prod with 200 and no JSON id

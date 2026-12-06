@@ -525,7 +525,8 @@ async function sendViaAssistBot(
     text: text,
     salon: "",
     type: "sms",
-    ...(source === "claim_invite" ? {} : {delivery_callback_url: "https://www.rateus.kz/api/webhooks/assistbot-delivery"}),
+    // AssistBot rejects every send without this field (HTTP 400), including claim invites.
+    delivery_callback_url: "https://www.rateus.kz/api/webhooks/assistbot-delivery",
   };
 
   const containsVisitConfirmationToken = source.includes("visit_confirmation") || source === "claim_invite";
