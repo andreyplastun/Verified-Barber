@@ -47,11 +47,12 @@ export const providers: Providers = {
         type: "sms",
       }),
     });
-    const body = await r.json().catch(() => null);
+    // AssistBot answers successful sends from prod with 200 and no JSON id
+    // (review links work the same way), so only HTTP errors or explicit error envelopes fail.
+    const parsed = await r.json().catch(() => null);
+    const body: any = parsed && typeof parsed === "object" ? parsed : {};
     if (
       !r.ok ||
-      !body ||
-      typeof body !== "object" ||
       body.error ||
       body.errors ||
       body.success === false ||
