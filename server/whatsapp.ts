@@ -128,8 +128,8 @@ const WINDOW_START_HOUR = 10;
 const WINDOW_START_MINUTE = 0;
 const PRIMARY_END_HOUR = 21;
 const PRIMARY_END_MINUTE = 45;
-const PRIORITY_NEW_CLIENT_END_HOUR = 23;
-const PRIORITY_NEW_CLIENT_END_MINUTE = 58;
+const PRIORITY_NEW_CLIENT_END_HOUR = 21;
+const PRIORITY_NEW_CLIENT_END_MINUTE = 45;
 const FOLLOWUP_END_HOUR = 20;
 const FOLLOWUP_END_MINUTE = 0;
 const SEND_WINDOW_MINUTES = (PRIMARY_END_HOUR * 60 + PRIMARY_END_MINUTE) - (WINDOW_START_HOUR * 60 + WINDOW_START_MINUTE);
@@ -1716,7 +1716,7 @@ async function runWaWorkerLoop(): Promise<void> {
         }
         if (isPriorityNewClient && isPriorityNewClientPastQuiet()) {
           await storage.markWaMessageSkipped(candidate.id, "quiet_hours_priority_new_client");
-          console.log(`[WA_SKIP] msg=${candidate.id} booking=${candidate.bookingId} type=primary priority=${candidate.priority} reason=quiet_hours_priority_new_client (past 23:58)`);
+          console.log(`[WA_SKIP] msg=${candidate.id} booking=${candidate.bookingId} type=primary priority=${candidate.priority} reason=quiet_hours_priority_new_client (past 21:45)`);
           return false;
         }
         if (candidate.messageType === "reminder" && !settings.followupEnabled) {
