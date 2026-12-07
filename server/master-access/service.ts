@@ -521,14 +521,22 @@ export class MasterAccess {
     return r ? { specialistName: r.name as string } : null;
   }
   async unowned(ticket: unknown, query: string, prefer: number) {
-    this.readTicket(ticket);
+    const phone = this.readTicket(ticket);
+    // Suggest (never grant) the single free profile whose contact number equals
+    // the verified login number; claiming still goes through admin approval.
+    const digits = String(phone).replace(/\D/g, "").slice(-10);
+    const { rows: hits } = await this.db.query(
+      `SELECT id FROM specialists WHERE owner_user_id IS NULL AND is_active AND $1<>'' AND (right(regexp_replace(coalesce(phone,''),'\\D','','g'),10)=$1 OR right(regexp_replace(coalesce(whatsapp,''),'\\D','','g'),10)=$1) LIMIT 2`,
+      [digits],
+    );
+    const match = hits.length === 1 ? Number(hits[0].id) : 0;
     const q = query
       .trim()
       .slice(0, 60)
       .replace(/[\\%_]/g, (c) => "\\" + c);
     const { rows } = await this.db.query(
-      `SELECT id,name,city,category,image_url,trusted_rating,review_count,owner_user_id IS NOT NULL AS owned FROM specialists WHERE (owner_user_id IS NULL AND is_active AND $1<>'' AND name ILIKE '%'||$1||'%') OR id=$2 ORDER BY (id=$2) DESC,review_count DESC,id LIMIT 20`,
-      [q, prefer || 0],
+      `SELECT id,name,city,category,image_url,trusted_rating,review_count,owner_user_id IS NOT NULL AS owned FROM specialists WHERE (owner_user_id IS NULL AND is_active AND $1<>'' AND name ILIKE '%'||$1||'%') OR id=$2 OR id=$3 ORDER BY (id=$3) DESC,(id=$2) DESC,review_count DESC,id LIMIT 20`,
+      [q, prefer || 0, match],
     );
     return rows.map((r) => ({
       id: r.id as number,
@@ -539,6 +547,7 @@ export class MasterAccess {
       rating: Number(r.trusted_rating) || 0,
       reviewCount: Number(r.review_count) || 0,
       owned: !!r.owned,
+      phoneMatch: match > 0 && r.id === match,
     }));
   }
   async thisIsMe(ticket: unknown, sid: number, anon: string) {

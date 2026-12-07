@@ -23,6 +23,7 @@ type Profile = {
   rating: number;
   reviewCount: number;
   owned: boolean;
+  phoneMatch?: boolean;
 };
 const CITIES = ["Алматы", "Астана", "Караганда"];
 const TICKET_KEY = "rateus_login_ticket";
@@ -345,7 +346,6 @@ function FindYourself({
 
   useEffect(() => {
     const q = query.trim();
-    if (q.length < 2 && !claimId) return setResults([]);
     const t = setTimeout(async () => {
       setLoading(true);
       try {
@@ -380,7 +380,7 @@ function FindYourself({
   return (
     <div className="space-y-4">
       <div className="text-center space-y-2">
-        <h1 className="text-2xl font-bold">Найдите себя</h1>
+        <h1 className="text-2xl font-bold">{results[0]?.phoneMatch ? "Это ваш профиль?" : "Найдите себя"}</h1>
         <p className="text-sm text-muted-foreground">
           Возможно, клиенты уже оставили вам отзывы. Найдите свой профиль по имени.
         </p>
@@ -413,6 +413,9 @@ function FindYourself({
               </div>
             )}
             <div className="flex-1 min-w-0">
+              {p.phoneMatch && (
+                <p className="text-xs font-medium text-primary" data-testid={`text-phone-match-${p.id}`}>Ваш номер указан в этом профиле</p>
+              )}
               <p className="font-semibold truncate">{p.name}</p>
               <p className="text-xs text-muted-foreground truncate">
                 {[p.category, p.city].filter(Boolean).join(" · ")}
