@@ -31,6 +31,7 @@ import { syncWithRetry, syncBookingToAltegio, isAltegioConfigured, fetchAltegioS
 import { normalizePhone, resolveClientIdentity, handlePhoneAppearedLater, isValidKzPhone } from "./client-identity";
 import { isOwnPhoneBooking, OWN_PHONE_BOOKING_MESSAGE } from "./own-phone-booking";
 import { registerClientBookingRoutes } from "./client-booking";
+import { registerSalonBookingLinkRoutes } from "./salon-booking-link";
 import { getAltegioInvalidatedBookingStatus } from "./altegio-attendance-policy";
 import { db } from "./db";
 import { sql, eq } from "drizzle-orm";
@@ -547,6 +548,7 @@ export async function registerRoutes(
   });
   masterAccessRoutes(app, masterAccess);
   registerClientBookingRoutes(app);
+  registerSalonBookingLinkRoutes(app);
   masterLoginPhoneAdminRoutes(app, masterAccess, async (uid) => (await storage.getUser(uid))?.role === "admin");
 
   // The new presence protocol is opt-in per booking, not a retrofit of old links.

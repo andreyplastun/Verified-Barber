@@ -124,6 +124,12 @@ export const specialists = pgTable("specialists", {
   altegioHistoryStatus: text("altegio_history_status", { enum: ["unknown", "pending", "ready", "unavailable"] }).default("unknown").notNull(),
   altegioHistoryCheckedAt: timestamp("altegio_history_checked_at"),
   altegioHistoryError: text("altegio_history_error"),
+  // Online booking by salon link (no Altegio app in the salon): only powers the
+  // in-app booking button. Deliberately separate from the Altegio connection.
+  bookingLocationId: integer("booking_location_id"),
+  bookingStaffId: integer("booking_staff_id"),
+  bookingStaffName: text("booking_staff_name"),
+  bookingLinkedAt: timestamp("booking_linked_at"),
   // Booking channels — used by "Записаться" button with priority: bookingUrl → whatsapp → instagram → phone
   bookingUrl: text("booking_url"), // Universal booking widget URL (Altegio, YClients, custom — any https link)
   whatsapp: text("whatsapp"), // Phone number specifically for WhatsApp contact (digits, any format)

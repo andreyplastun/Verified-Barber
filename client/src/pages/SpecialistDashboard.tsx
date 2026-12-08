@@ -19,6 +19,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
+import { SalonBookingLink } from '@/components/SalonBookingLink';
 import type { Specialist, Booking, Review, SpecialistPhoto as SpecialistPhotoRecord } from '@shared/schema';
 import AltegioErrorScreen, { type AltegioErrorType } from '@/components/AltegioErrorScreen';
 import AltegioSyncBanner, { getBookingSyncBannerConfig, getGlobalAltegioBannerConfig } from '@/components/AltegioSyncBanner';
@@ -1377,6 +1378,7 @@ function DashboardContent({clientsAllowed,note}:{clientsAllowed:boolean;note:str
                   placeholder="Ссылка на онлайн-запись (Altegio, YClients и т.д.)"
                   data-testid="input-booking-url"
                 />
+                {specialist && <SalonBookingLink specialist={specialist} />}
               </>
             )}
             <Input

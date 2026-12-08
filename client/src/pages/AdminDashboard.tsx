@@ -19,6 +19,7 @@ import { LoginPhoneField } from "@/components/admin/LoginPhoneField";
 import {ClaimInvitation,type InviteState} from "@/components/admin/ClaimInvitation";
 import { RatingThemeSettings } from "@/components/admin/RatingThemeSettings";
 import { AssistBotConnection } from "@/components/admin/AssistBotConnection";
+import { SalonBookingLinks } from "@/components/admin/SalonBookingLinks";
 import { normalizeClaimPhone } from "@shared/claim-phone";
 
 type BookingWithDetails = {
@@ -1108,6 +1109,7 @@ export default function AdminDashboard() {
           </>
         )}
 
+        {activeTab === "specialists" && <SalonBookingLinks />}
         {activeTab === "specialists" && (
           <Card>
             <CardHeader className="flex flex-row items-center justify-between">

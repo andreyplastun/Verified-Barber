@@ -15,6 +15,8 @@ interface BookingButtonProps {
     instagram?: string | null;
     altegioCompanyId?: number | null;
     altegioStaffId?: number | null;
+    bookingLocationId?: number | null;
+    bookingStaffId?: number | null;
   };
   variant?: "default" | "feed" | "profile";
   className?: string;
@@ -80,7 +82,8 @@ function resolveChannel(s: BookingButtonProps["specialist"]): {
 export function BookingButton(props: BookingButtonProps) {
   const { specialist, variant = "default" } = props;
   // Masters mapped to Altegio: the profile button opens booking inside Rateus.
-  if (variant === "profile" && specialist.altegioCompanyId && specialist.altegioStaffId) {
+  const inApp = (specialist.altegioCompanyId && specialist.altegioStaffId) || (specialist.bookingLocationId && specialist.bookingStaffId);
+  if (variant === "profile" && inApp) {
     return <RateusBookingButton {...props} />;
   }
   return <ExternalBookingButton {...props} />;

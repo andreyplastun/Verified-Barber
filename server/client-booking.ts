@@ -20,8 +20,14 @@ const UNAVAILABLE = "Онлайн-запись к этому мастеру не
 async function bookableSpecialist(id: number) {
   if (!Number.isInteger(id) || id <= 0) return null;
   const s: any = await storage.getSpecialist(id);
-  if (!s?.altegioCompanyId || !s?.altegioStaffId) return null;
-  return { specialist: s, locationId: Number(s.altegioCompanyId), staffId: Number(s.altegioStaffId) };
+  if (s?.altegioCompanyId && s?.altegioStaffId) {
+    return { specialist: s, locationId: Number(s.altegioCompanyId), staffId: Number(s.altegioStaffId) };
+  }
+  // Linked by salon booking link (salon without our Altegio app): booking only.
+  if (s?.bookingLocationId && s?.bookingStaffId) {
+    return { specialist: s, locationId: Number(s.bookingLocationId), staffId: Number(s.bookingStaffId) };
+  }
+  return null;
 }
 
 function clientIp(req: Request): string {

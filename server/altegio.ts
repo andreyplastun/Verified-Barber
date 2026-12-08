@@ -1769,3 +1769,15 @@ export async function fetchBookableTimes(locationId: number, staffId: number, se
   const data = await partnerGet(`book_times/${locationId}/${staffId}/${date}?service_ids[]=${serviceId}`);
   return (Array.isArray(data) ? data : []).map((t: any) => ({ time: String(t.time), datetime: String(t.datetime) }));
 }
+
+export interface BookableStaff { id: number; name: string; specialization: string | null; avatar: string | null; bookable: boolean }
+/** Public staff list of a location (partner token only). Hidden/fired staff are not returned by Altegio. */
+export async function fetchBookableStaff(locationId: number): Promise<BookableStaff[]> {
+  const data = await partnerGet(`book_staff/${locationId}`);
+  return (Array.isArray(data) ? data : []).filter((s: any) => s?.id && s?.name).map((s: any) => ({
+    id: Number(s.id), name: String(s.name),
+    specialization: s.specialization ? String(s.specialization) : null,
+    avatar: s.avatar_big || s.avatar || null,
+    bookable: s.bookable !== false,
+  }));
+}

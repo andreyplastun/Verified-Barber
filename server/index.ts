@@ -151,6 +151,10 @@ app.use((req, res, next) => {
     ALTER TABLE users ADD COLUMN IF NOT EXISTS acquisition jsonb;
     ALTER TABLE bookings ADD COLUMN IF NOT EXISTS altegio_record_hash text;
     ALTER TABLE bookings ADD COLUMN IF NOT EXISTS wa_consent_at timestamp;
+    ALTER TABLE specialists ADD COLUMN IF NOT EXISTS booking_location_id integer;
+    ALTER TABLE specialists ADD COLUMN IF NOT EXISTS booking_staff_id integer;
+    ALTER TABLE specialists ADD COLUMN IF NOT EXISTS booking_staff_name text;
+    ALTER TABLE specialists ADD COLUMN IF NOT EXISTS booking_linked_at timestamp;
   `);
   // Auto-migrate: ensure all new columns exist BEFORE any queries
   try {
