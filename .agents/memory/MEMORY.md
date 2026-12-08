@@ -49,3 +49,4 @@
 - [Specialist code login](specialist-code-login.md) — every number gets a code; new numbers get a ticket for claim/create; admin-bound numbers map to existing accounts; /admin hidden.
 - [WA new client & cutoff](wa-new-client-definition.md) — "new" = first visit to this master; all primaries stop at 21:45; dev/prod specialist ids differ.
 - [Booking-only salon link](salon-link-booking.md) — booking by salon public link is separate from Altegio connection; never set altegio_* or reviews.
+- [Login codes outside WA cap](login-codes-outside-cap.md) — login codes never count toward the daily review cap; caps must not block login.

@@ -376,7 +376,6 @@ async function getWaDailyUsage(): Promise<{
       FROM specialist_reminders
       WHERE status = 'sent'
         AND sent_at >= (now() AT TIME ZONE 'Asia/Almaty')::date AT TIME ZONE 'Asia/Almaty'
-      UNION ALL SELECT false AS is_priority FROM rateus_private.master_codes WHERE charged AND created_at >= (now() AT TIME ZONE 'Asia/Almaty')::date AT TIME ZONE 'Asia/Almaty'
     ) sent_messages
   `);
   const totalSent = Number((result.rows[0] as any)?.total_sent || 0);
@@ -445,15 +444,18 @@ async function reserveAuthChannelSlot(statement: ReturnType<typeof sql>) {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(602173145)`);
     const counts=await tx.execute(sql`WITH day AS (SELECT date_trunc('day',now() AT TIME ZONE 'Asia/Almaty') AT TIME ZONE 'Asia/Almaty' AS start)
       SELECT (SELECT count(*) FROM wa_messages,day WHERE (status='sent' AND sent_at>=day.start) OR (status='sending' AND sending_started_at>=day.start))+
-      (SELECT count(*) FROM specialist_reminders,day WHERE (status='sent' AND sent_at>=day.start) OR (status='sending' AND sending_started_at>=day.start))+
-      (SELECT count(*) FROM rateus_private.master_codes,day WHERE charged AND created_at>=day.start) AS used`);
+      (SELECT count(*) FROM specialist_reminders,day WHERE (status='sent' AND sent_at>=day.start) OR (status='sending' AND sending_started_at>=day.start)) AS used`);
     if(!settings.enabled || Number(counts.rows[0].used)>=hard)return {rows:[]};
     return tx.execute(statement);
   });
 }
 export async function reserveOtpSlot(id:string,phone:string){
   if(await storage.isWaOptedOut(phone)||await storage.isWaOptedOut(phone.slice(1)))return false;
-  const r=await reserveAuthChannelSlot(sql`UPDATE rateus_private.master_codes SET charged=true WHERE id=${id} AND NOT charged AND state='sending' RETURNING id`);
+  // Login codes are requested by the person themself and are not part of the
+  // daily review-message cap (otherwise review traffic locks masters out of login).
+  // Per-phone/IP request limits in master-access still apply; the kill switch too.
+  if(!(await getWaSettings()).enabled)return false;
+  const r=await db.execute(sql`UPDATE rateus_private.master_codes SET charged=true WHERE id=${id} AND NOT charged AND state='sending' RETURNING id`);
   return !!r.rows.length;
 }
 
