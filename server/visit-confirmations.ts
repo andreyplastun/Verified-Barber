@@ -562,7 +562,7 @@ export async function runVisitConfirmationScan(): Promise<{
              b.normalized_phone, b.appointment_time, s.name AS specialist_name
       FROM bookings b
       JOIN specialists s ON s.id = b.specialist_id
-      WHERE b.booking_source = 'specialist_manual'
+      WHERE b.booking_source IN ('specialist_manual', 'rateus_client')
         AND b.manual_presence_version IS NULL
         AND b.visit_confirmation_eligible = true
         AND b.visit_confirmation_status IS NULL

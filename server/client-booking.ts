@@ -12,7 +12,8 @@ import { isOwnPhoneBooking, OWN_PHONE_BOOKING_MESSAGE } from "./own-phone-bookin
  * Public client self-booking through Rateus for specialists mapped to Altegio.
  * The booking row uses booking_source='rateus_client' (not specialist_manual, so
  * no manual presence flow), then the record is created in Altegio via the
- * partner token. No WhatsApp messages are sent here.
+ * partner token. No WhatsApp messages are sent here; for salon-link bookings the
+ * visit-confirmation scan asks the client after the visit.
  */
 
 const UNAVAILABLE = "Онлайн-запись к этому мастеру недоступна";
@@ -21,11 +22,11 @@ async function bookableSpecialist(id: number) {
   if (!Number.isInteger(id) || id <= 0) return null;
   const s: any = await storage.getSpecialist(id);
   if (s?.altegioCompanyId && s?.altegioStaffId) {
-    return { specialist: s, locationId: Number(s.altegioCompanyId), staffId: Number(s.altegioStaffId) };
+    return { specialist: s, locationId: Number(s.altegioCompanyId), staffId: Number(s.altegioStaffId), salonLink: false };
   }
   // Linked by salon booking link (salon without our Altegio app): booking only.
   if (s?.bookingLocationId && s?.bookingStaffId) {
-    return { specialist: s, locationId: Number(s.bookingLocationId), staffId: Number(s.bookingStaffId) };
+    return { specialist: s, locationId: Number(s.bookingLocationId), staffId: Number(s.bookingStaffId), salonLink: true };
   }
   return null;
 }
@@ -117,6 +118,9 @@ export function registerClientBookingRoutes(app: Express) {
       specialistId, customerName: input.fullname, customerPhone: phone, normalizedPhone: phone,
       appointmentTime: when, status: "scheduled", bookingSource: "rateus_client",
       altegioStaffId: b.staffId, updatedFrom: "rateus", waConsentAt: new Date(),
+      // Salon-link bookings never get a status back from Altegio, so after the
+      // visit the client is asked in WhatsApp (same flow as manual bookings).
+      visitConfirmationEligible: b.salonLink,
     }).returning();
 
     try {
