@@ -14,3 +14,6 @@ Historical invitations are strictly individual and require an explicit administr
 **Why:** The user wants no automatic or bulk outreach and no personal sender attribution.
 
 **How to apply:** Keep invitation, approval, and successful owner login separate. Never enqueue invitations during startup, review or login; never treat provider acceptance as proof of receipt or login.
+
+**Update 2026-12-10 (user decision, overrides the "not from a profile" rule above for login only):** if the WhatsApp-verified login number equals the contact phone/WhatsApp of exactly ONE active profile, log straight in: owned profile → owner's account gets this number as login phone (only if that account has no other login/identity number); free profile → bound immediately. Shared numbers (2+ profiles) keep the search/claim flow.
+**Why:** the user: "код приходит именно на этот номер — никто другой не может зайти".

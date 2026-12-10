@@ -390,6 +390,21 @@ test("OTP → verified claim → approval → phone login; legacy access and con
       ).length,
       1,
     );
+    // Verified number equals the contact number of exactly one profile → straight in.
+    await db.query(
+      "INSERT INTO specialists(id,name,owner_user_id,phone) VALUES(110,'Джереми','00000000-0000-4000-8000-000000000110','+7 777 300-04-67'),(111,'Свободный',NULL,'87773000468'),(112,'Салон А',NULL,'+77773000469'),(113,'Салон Б',NULL,'77773000469');INSERT INTO users VALUES('00000000-0000-4000-8000-000000000110','jeremytest@who.kz','specialist',110,true)",
+    );
+    v = await ask("+77773000467", "login");
+    let pr = await check(v.challengeId, "login");
+    assert.equal(pr.session.access_token, "fixture-access-00000000-0000-4000-8000-000000000110");
+    v = await ask("+77773000468", "login");
+    pr = await check(v.challengeId, "login");
+    assert.ok(pr.session, "free profile with this number opens directly");
+    const [freeOwner] = await q("SELECT owner_user_id FROM specialists WHERE id=111");
+    assert.ok(freeOwner.owner_user_id);
+    v = await ask("+77773000469", "login");
+    pr = await check(v.challengeId, "login");
+    assert.ok(pr.ticket && !pr.session, "shared number on two profiles keeps the search flow");
     const events = await q("SELECT * FROM analytics_events");
     for (const e of [
       "login_code_requested",

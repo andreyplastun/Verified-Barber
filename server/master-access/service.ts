@@ -247,6 +247,14 @@ export class MasterAccess {
           mapped: true,
         };
       const target = await this.target(t, o.phone);
+      const direct = target ? null : await this.profilePhoneLogin(t, o.phone, o.anon_id);
+      if (direct)
+        return {
+          ...direct,
+          phone: o.phone as string,
+          anon: o.anon_id as string,
+          kind: "known" as LoginKind,
+        };
       if (!target)
         return {
           ticket: this.ticket(o.phone),
@@ -468,6 +476,72 @@ export class MasterAccess {
           "verified-approval:" + cid,
         ],
       );
+  }
+  /**
+   * The verified login number is the contact number of exactly one profile:
+   * the code proves the person holds that number, so open that profile directly
+   * (owner's existing account, or bind a free profile). Falls back to the normal
+   * search/claim flow if anything does not fit.
+   */
+  private async profilePhoneLogin(
+    t: PoolClient,
+    phone: string,
+    anon: string,
+  ): Promise<{ userId: string; sid: number; mapped: boolean } | null> {
+    const digits = String(phone).replace(/\D/g, "").slice(-10);
+    if (digits.length !== 10 || (await this.isBound(t, phone))) return null;
+    const { rows } = await t.query(
+      `SELECT id,owner_user_id FROM specialists WHERE is_active AND (right(regexp_replace(coalesce(phone,''),'\\D','','g'),10)=$1 OR right(regexp_replace(coalesce(whatsapp,''),'\\D','','g'),10)=$1) LIMIT 2`,
+      [digits],
+    );
+    if (rows.length !== 1) return null;
+    const sid = Number(rows[0].id);
+    await t.query("SAVEPOINT profile_phone");
+    try {
+      if (rows[0].owner_user_id) {
+        const {
+          rows: [u],
+        } = await t.query(
+          `SELECT u.id::text AS uid FROM users u LEFT JOIN rateus_private.login_phones l ON l.user_id=u.id::text LEFT JOIN rateus_private.master_identity i ON i.user_id=u.id::text WHERE u.id::text=$1 AND u.specialist_id=$2 AND u.role='specialist' AND l.phone IS NULL AND i.phone IS NULL`,
+          [String(rows[0].owner_user_id), sid],
+        );
+        if (!u) {
+          await t.query("ROLLBACK TO SAVEPOINT profile_phone");
+          return null;
+        }
+        await t.query(
+          "INSERT INTO rateus_private.login_phones(phone,user_id,bound_by) VALUES($1,$2,'profile-phone')",
+          [phone, u.uid],
+        );
+        await this.event(t, "login_profile_phone", sid, anon, { owned: true });
+        await t.query("RELEASE SAVEPOINT profile_phone");
+        return { userId: u.uid, sid, mapped: true };
+      }
+      if (await this.checkNew(t, sid)) throw Error("owned");
+      const {
+        rows: [c],
+      } = await t.query(
+        `INSERT INTO claim_requests(specialist_id,phone,status) VALUES($1,$2,'pending') RETURNING id`,
+        [sid, phone],
+      );
+      await t.query(
+        `INSERT INTO rateus_private.master_claims(claim_id,specialist_id,phone,anon_id,verified_at,reviewed_by) VALUES($1,$2,$3,$4,now(),'profile-phone')`,
+        [c.id, sid, phone, anon],
+      );
+      await this.bind(t, Number(c.id), anon, false);
+      const {
+        rows: [i],
+      } = await t.query(
+        "SELECT user_id FROM rateus_private.master_identity WHERE phone=$1 AND specialist_id=$2",
+        [phone, sid],
+      );
+      await this.event(t, "login_profile_phone", sid, anon, { owned: false });
+      await t.query("RELEASE SAVEPOINT profile_phone");
+      return { userId: String(i.user_id), sid, mapped: false };
+    } catch {
+      await t.query("ROLLBACK TO SAVEPOINT profile_phone");
+      return null;
+    }
   }
   private async mappedLogin(t: Pick<Pool, "query">, phone: string) {
     const {
