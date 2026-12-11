@@ -351,7 +351,15 @@ function getConfiguredCompanyIds(): number[] {
   return raw.split(",").map(s => parseInt(s.trim(), 10)).filter(n => !isNaN(n) && n > 0);
 }
 
+// TEMPORARY (salon-link test): branch Толе би is treated as not connected —
+// no bookings and no masters are pulled from it. Remove after the test.
+const TEMP_EXCLUDED_COMPANY_IDS = new Set([25692]);
+
 async function fetchAllCompanyIds(): Promise<number[]> {
+  return (await fetchAllCompanyIdsUnfiltered()).filter((id) => !TEMP_EXCLUDED_COMPANY_IDS.has(id));
+}
+
+async function fetchAllCompanyIdsUnfiltered(): Promise<number[]> {
   const config = getConfig();
   if (!config) return [];
 
