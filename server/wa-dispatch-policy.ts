@@ -10,6 +10,7 @@ export interface DispatchCandidateShape {
   deadline?: Date | string | null;
   firstVisitStatus?: FirstVisitStatus;
   manualPresenceVersion?: number | null;
+  bookingSource?: string | null;
 }
 
 export interface DispatchBudget {
@@ -34,9 +35,11 @@ export function isConfirmedPriorityCandidate(
 }
 
 export function getDispatchTier(
-  candidate: Pick<DispatchCandidateShape, "messageType" | "priority" | "firstVisitStatus" | "manualPresenceVersion">,
+  candidate: Pick<DispatchCandidateShape, "messageType" | "priority" | "firstVisitStatus" | "manualPresenceVersion" | "bookingSource">,
 ): 0 | 1 | 2 | 3 {
-  if (candidate.messageType === "visit_confirmation" && candidate.manualPresenceVersion === 1) return 0;
+  // Salon-link (rateus_client) visit questions go first, like manual v1 ones.
+  if (candidate.messageType === "visit_confirmation"
+    && (candidate.manualPresenceVersion === 1 || candidate.bookingSource === "rateus_client")) return 0;
   if (isConfirmedPriorityCandidate(candidate)) return 1;
   if (candidate.messageType === "primary") return 2;
   return 3;
@@ -49,9 +52,11 @@ export function dispatchTierSql(
   firstVisitStatus: SQLWrapper,
   manualPresenceVersion: SQLWrapper,
   newClientPriority: number,
+  bookingSource?: SQLWrapper,
 ) {
+  const salonLink = bookingSource ? sql` OR ${bookingSource} = 'rateus_client'` : sql``;
   return sql`CASE
-    WHEN ${messageType} = 'visit_confirmation' AND ${manualPresenceVersion} = 1 THEN 0
+    WHEN ${messageType} = 'visit_confirmation' AND (${manualPresenceVersion} = 1${salonLink}) THEN 0
     WHEN ${messageType} = 'primary' AND ${priority} >= ${newClientPriority}
       AND ${firstVisitStatus} = 'confirmed_new' THEN 1
     WHEN ${messageType} = 'primary' THEN 2

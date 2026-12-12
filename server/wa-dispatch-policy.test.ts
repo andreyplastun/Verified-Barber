@@ -52,16 +52,18 @@ test("manual v1 confirmation precedes a 200-row primary backlog", async () => {
     candidate(i + 1, "primary", 100, "confirmed_new"));
   rows.push(candidate(251, "visit_confirmation", 0, "unknown", 1));
   rows.push(candidate(252, "visit_confirmation", 0)); // legacy remains below primaries
+  rows.push({ ...candidate(253, "visit_confirmation", 0), bookingSource: "rateus_client" });
   const ordered = rows.sort(compareDispatchCandidates).slice(0, 200);
-  assert.equal(ordered[0].id, 251);
-  assert.deepEqual(ordered.slice(1, 3).map(row => row.id), [1, 2]);
+  assert.deepEqual(ordered.slice(0, 2).map(row => row.id), [251, 253]);
+  assert.deepEqual(ordered.slice(2, 4).map(row => row.id), [1, 2]);
+  assert.equal(ordered.some(row => row.id === 252), false);
   const selected = await findFirstEligibleCandidate(ordered, async () => true);
   assert.equal(selected?.id, 251);
   const query = new PgDialect().sqlToQuery(dispatchTierSql(
     waMessages.messageType, waMessages.priority, bookings.firstVisitStatus,
-    bookings.manualPresenceVersion, 100,
+    bookings.manualPresenceVersion, 100, bookings.bookingSource,
   ));
-  assert.match(query.sql, /visit_confirmation.*manual_presence_version.*THEN 0/s);
+  assert.match(query.sql, /visit_confirmation.*manual_presence_version.*booking_source.*THEN 0/s);
   assert.match(query.sql, /primary.*priority.*first_visit_status.*THEN 1/s);
   assert.equal(query.params[0], 100);
   assert.equal(isConfirmedPriorityCandidate(ordered[0]), false);

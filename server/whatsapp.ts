@@ -1641,6 +1641,7 @@ async function runWaWorkerLoop(): Promise<void> {
         reviewLink: waMessages.reviewLink,
         firstVisitStatus: bookings.firstVisitStatus,
         manualPresenceVersion: bookings.manualPresenceVersion,
+        bookingSource: bookings.bookingSource,
       })
         .from(waMessages)
         .leftJoin(bookings, eq(bookings.id, waMessages.bookingId))
@@ -1656,7 +1657,7 @@ async function runWaWorkerLoop(): Promise<void> {
         .orderBy(
           dispatchTierSql(
             waMessages.messageType, waMessages.priority, bookings.firstVisitStatus,
-            bookings.manualPresenceVersion, NEW_CLIENT_PRIORITY,
+            bookings.manualPresenceVersion, NEW_CLIENT_PRIORITY, bookings.bookingSource,
           ),
           sql`COALESCE(${waMessages.deadline}, '2099-01-01'::timestamp) ASC`,
           asc(waMessages.id),
