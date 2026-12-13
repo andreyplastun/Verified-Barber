@@ -964,6 +964,9 @@ app.use((req, res, next) => {
          WHERE status = 'ready_to_complete'
            AND not_completed_at IS NULL
            AND appointment_time <= $1
+           -- The client may still answer the visit question; don't kill the review.
+           AND NOT (visit_confirmation_status = 'pending'
+                    AND COALESCE(visit_confirmation_expires_at > NOW(), false))
          RETURNING id, appointment_time`,
         [cutoff]
       );

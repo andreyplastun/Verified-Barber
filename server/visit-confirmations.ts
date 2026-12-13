@@ -425,6 +425,7 @@ export async function confirmVisitFromSpecialistChat(
        SET status = 'completed',
            completion_type = 'with_review',
            visit_trust_weight = 0.6,
+           not_completed_at = NULL,
            visit_confirmation_status = CASE
              WHEN visit_confirmation_status = 'pending' THEN 'confirmed'
              ELSE visit_confirmation_status
@@ -900,6 +901,7 @@ export async function answerVisitConfirmation(
        SET status = 'completed',
            completion_type = 'with_review',
            visit_trust_weight = $2,
+           not_completed_at = NULL,
            visit_confirmation_status = 'confirmed',
            visit_confirmation_responded_at = NOW()
        WHERE id = $1`,

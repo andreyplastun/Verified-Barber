@@ -349,7 +349,7 @@ export default function VisitConfirmationPage() {
         <div className="mt-12 text-center">
           <p className="text-sm font-medium text-muted-foreground">{confirmation.manualPresence ? "Отзыв о визите" : "Подтверждение визита"}</p>
           <h1 className="mt-3 font-display text-[30px] font-bold leading-[1.08] tracking-[-0.05em]">
-            {confirmation.manualPresence ? "Как прошёл визит?" : "Вы были на приёме?"}
+            {confirmation.manualPresence ? "Как прошёл визит?" : `Вы посетили ${confirmation.specialistName}?`}
           </h1>
           <p className="mx-auto mt-4 max-w-[330px] text-[15px] leading-6 text-muted-foreground">
             {confirmation.manualPresence ? "Выберите оценку. Комментарий и остальные детали можно добавить по желанию." : "Подтвердите информацию о визите, чтобы Rateus показывал только реальные отзывы."}
