@@ -527,6 +527,9 @@ async function checkAndAutoActivateSpecialist(specialistId: number): Promise<voi
   }
 }
 
+const BOT_UA_SQL = 'bot|crawl|spider|slurp|facebookexternalhit|meta-externalagent|meta-webindexer|headless|lighthouse|^whatsapp/|vkshare';
+const BOT_UA_RE = new RegExp(BOT_UA_SQL, 'i');
+
 export async function registerRoutes(
   httpServer: Server,
   app: Express
@@ -2541,6 +2544,12 @@ export async function registerRoutes(
         return res.status(400).json({ message: "Invalid eventType" });
       }
       
+      // Link-preview robots (Facebook/Meta, Telegram, Google…) are not visits.
+      const uaForBots = String(userAgent || req.headers['user-agent'] || '');
+      if (eventType === 'app_open' && BOT_UA_RE.test(uaForBots)) {
+        return res.json({ success: true, skipped: 'bot' });
+      }
+
       // Determine device type from user agent
       let deviceType = 'desktop';
       if (userAgent) {
@@ -5645,11 +5654,13 @@ ${magicLink}`;
         sql`(${sql.raw(col)} AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Almaty')::date ${cmp}`;
       const aeCond = dateCol('created_at');
 
+      // Older rows may include link-preview robots; never count them as people.
+      const notBot = sql`COALESCE(user_agent, '') !~* ${BOT_UA_SQL}`;
       const visits = await db.execute(sql`
         SELECT
-          COUNT(*) FILTER (WHERE event_type = 'app_open') AS app_opens,
-          COUNT(DISTINCT anon_id) FILTER (WHERE anon_id IS NOT NULL AND anon_id <> '') AS unique_visitors,
-          COUNT(DISTINCT user_agent) AS ua_uniques,
+          COUNT(*) FILTER (WHERE event_type = 'app_open' AND ${notBot}) AS app_opens,
+          COUNT(DISTINCT anon_id) FILTER (WHERE anon_id IS NOT NULL AND anon_id <> '' AND ${notBot}) AS unique_visitors,
+          COUNT(DISTINCT user_agent) FILTER (WHERE ${notBot}) AS ua_uniques,
           COUNT(*) AS total
         FROM analytics_events WHERE ${aeCond}
       `);
