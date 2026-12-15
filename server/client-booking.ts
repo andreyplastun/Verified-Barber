@@ -1,6 +1,6 @@
 import type { Express, Request } from "express";
 import { z } from "zod";
-import { eq } from "drizzle-orm";
+import { and, eq, notInArray } from "drizzle-orm";
 import { db } from "./db";
 import { storage } from "./storage";
 import { bookings } from "@shared/schema";
@@ -113,6 +113,15 @@ export function registerClientBookingRoutes(app: Express) {
     if (isOwnPhoneBooking(phone, b.specialist)) return res.status(400).json({ message: OWN_PHONE_BOOKING_MESSAGE });
     const when = new Date(input.datetime);
     if (isNaN(when.getTime()) || when.getTime() < Date.now()) return res.status(400).json({ message: "Выберите время в будущем" });
+
+    // Same phone + same master + same time = a duplicate tap, not a new visit.
+    const [dup] = await db.select({ id: bookings.id }).from(bookings).where(and(
+      eq(bookings.specialistId, specialistId),
+      eq(bookings.normalizedPhone, phone),
+      eq(bookings.appointmentTime, when),
+      notInArray(bookings.status, ["cancelled"]),
+    )).limit(1);
+    if (dup) return res.status(409).json({ message: "Вы уже записаны к этому мастеру на это время" });
 
     const [booking] = await db.insert(bookings).values({
       specialistId, customerName: input.fullname, customerPhone: phone, normalizedPhone: phone,
