@@ -6,6 +6,8 @@ import { api, buildUrl, type CreateBookingRequest, type CreateReviewRequest } fr
 export function useSpecialists() {
   return useQuery({
     queryKey: [api.specialists.list.path],
+    refetchInterval: 5 * 60_000,
+    refetchIntervalInBackground: false,
     queryFn: async () => {
       const res = await fetch(api.specialists.list.path);
       if (!res.ok) throw new Error("Failed to fetch specialists");

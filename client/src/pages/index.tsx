@@ -146,25 +146,9 @@ export default function SpecialistList() {
       result = result.filter(s => ((s as any).validReviewCount || 0) < 10);
     }
     
-    // Geo sort (when active) takes precedence over the chosen sort option
+    // Default preserves the API ranking. Only explicit sorts override it.
     if (geoStatus === 'active' && userCoords) {
       result.sort((a, b) => specDistance(a, userCoords) - specDistance(b, userCoords));
-    } else if (sortBy === 'default') {
-      // Default: formed rating first, then by trustedRating, then by reviewCount
-      result.sort((a, b) => {
-        // 1. Formed rating first (validReviewCount >= 10)
-        const aFormed = ((a as any).validReviewCount || 0) >= 10 ? 1 : 0;
-        const bFormed = ((b as any).validReviewCount || 0) >= 10 ? 1 : 0;
-        if (bFormed !== aFormed) return bFormed - aFormed;
-        
-        // 2. By trustedRating (desc)
-        const aTrusted = (a as any).trustedRating || 0;
-        const bTrusted = (b as any).trustedRating || 0;
-        if (bTrusted !== aTrusted) return bTrusted - aTrusted;
-        
-        // 3. By reviewCount (desc)
-        return (b.reviewCount || 0) - (a.reviewCount || 0);
-      });
     } else if (sortBy === 'rating') {
       result.sort((a, b) => ((b as any).trustedRating || 0) - ((a as any).trustedRating || 0));
     } else if (sortBy === 'visits') {

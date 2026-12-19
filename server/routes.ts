@@ -34,6 +34,7 @@ import { registerClientBookingRoutes } from "./client-booking";
 import { registerSalonBookingLinkRoutes } from "./salon-booking-link";
 import { getAltegioInvalidatedBookingStatus } from "./altegio-attendance-policy";
 import { db } from "./db";
+import { feedActivitySql, rankFeed } from "./feed-ranking";
 import { sql, eq } from "drizzle-orm";
 import { appConfig } from "@shared/schema";
 import { enqueueReviewMessage, getWaSettings, setWaSetting, testAssistBotConnection, sendWaMessageNow, backfillMissingReminders, sendDirectWaMessage, upgradeFollowupOnLinkOpen, handleIncomingMessage, isOptOutMessage, wakeClaimApprovalDispatcher } from "./whatsapp";
@@ -1165,21 +1166,8 @@ export async function registerRoutes(
       }
     }
     
-    // Default sorting: formed rating first, then by rating (desc), then by review count (desc)
-    specialists.sort((a, b) => {
-      // 1. Formed rating first (validReviewCount >= 10)
-      const aFormed = a.validReviewCount >= 10 ? 1 : 0;
-      const bFormed = b.validReviewCount >= 10 ? 1 : 0;
-      if (bFormed !== aFormed) return bFormed - aFormed;
-      
-      // 2. By trusted rating (desc)
-      if (b.trustedRating !== a.trustedRating) return b.trustedRating - a.trustedRating;
-      
-      // 3. By review count (desc)
-      return b.reviewCount - a.reviewCount;
-    });
-    
-    res.json(specialists);
+    const activity = await db.execute<{ id: number; recent: number; age: string }>(feedActivitySql);
+    res.json(rankFeed(specialists, activity.rows));
   });
 
   // Get filter options (unique cities and districts)
