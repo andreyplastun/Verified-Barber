@@ -1166,7 +1166,7 @@ export async function registerRoutes(
       }
     }
     
-    const activity = await db.execute<{ id: number; recent: number; age: string }>(feedActivitySql);
+    const activity = await db.execute<{ specialist_id: number; age_days: string }>(feedActivitySql);
     res.json(rankFeed(specialists, activity.rows));
   });
 

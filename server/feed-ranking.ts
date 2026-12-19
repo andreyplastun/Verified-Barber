@@ -1,35 +1,50 @@
 import { sql } from 'drizzle-orm';
 
-export const FRESH_DAYS = 30;
+export const PRIOR_MEAN = 4.8;
+export const PRIOR_WEIGHT = 10;
+export const HALF_LIFE_TAU_DAYS = 45;
+export const LOOKBACK_DAYS = 90;
+export const ACTIVITY_SATURATION_K = 3;
+export const ACTIVITY_WEIGHT = 0.6;
 
 // Keep activity server-side. Only finalized reviews that contribute to the
 // trusted rating qualify; a private rating never exposes a date or review row.
 export const feedActivitySql = sql`
-  SELECT r.specialist_id AS id, count(*)::int AS recent,
-         extract(epoch FROM (now() - max(r.created_at))) / 86400.0 AS age
+  SELECT r.specialist_id,
+         extract(epoch FROM (now() - r.created_at)) / 86400.0 AS age_days
   FROM reviews r
   JOIN bookings b ON b.id = r.booking_id
-  WHERE r.created_at BETWEEN now() - ${FRESH_DAYS} * interval '24 hours' AND now()
+  WHERE r.created_at BETWEEN now() - ${LOOKBACK_DAYS} * interval '24 hours' AND now()
     AND r.is_finalized AND (r.publish_review OR r.is_private) AND NOT r.is_rating_limited
     AND coalesce(b.visit_trust_weight,
       CASE WHEN b.payment_status = 'refunded' OR b.not_completed_at IS NOT NULL THEN 0 ELSE 1 END) > 0
-    AND NOT EXISTS (SELECT 1 FROM review_geodata g WHERE g.review_id = r.id AND g.final_weight = 0)
-  GROUP BY r.specialist_id`;
+    AND NOT EXISTS (SELECT 1 FROM review_geodata g WHERE g.review_id = r.id AND g.final_weight = 0)`;
 
-type Activity = { id: number; recent: number; age: number | string };
-type Profile = { id: number; trustedRating: number; validReviewCount: number };
+type Activity = { specialist_id: number; age_days: number | string };
+type Profile = { id: number; trustedRating: number; trustedReviewsCount: number; validReviewCount: number };
+
+export function feedScore(profile: Profile, ages: number[]): number {
+  const n = profile.trustedReviewsCount;
+  const q = n > 0 && profile.trustedRating > 0
+    ? (n * profile.trustedRating + PRIOR_WEIGHT * PRIOR_MEAN) / (n + PRIOR_WEIGHT)
+    : PRIOR_MEAN;
+  let a = 0;
+  for (const age of ages) {
+    if (age >= 0 && age <= LOOKBACK_DAYS) a += Math.exp(-age / HALF_LIFE_TAU_DAYS);
+  }
+  const activity = 1 - Math.exp(-a / ACTIVITY_SATURATION_K);
+  return q + ACTIVITY_WEIGHT * activity;
+}
 
 export function rankFeed<T extends Profile>(profiles: T[], activity: Activity[]): T[] {
-  const byId = new Map(activity.map(row => [row.id, row]));
-  return profiles.map(profile => {
-    const row = byId.get(profile.id);
-    const age = Number(row?.age ?? Infinity);
-    const recent = row && age >= 0 && age <= FRESH_DAYS ? row.recent : 0;
-    // Up to 0.5 for freshness and 0.2 for consistent activity. These points
-    // only affect order, never the displayed rating. Volume saturates at five.
-    const bonus = recent ? 0.5 * (1 - age / FRESH_DAYS) + 0.04 * Math.min(recent, 5) : 0;
-    return { profile, active: Number(recent > 0), score: profile.trustedRating + bonus };
-  }).sort((a, b) => b.active - a.active || b.score - a.score ||
-    b.profile.validReviewCount - a.profile.validReviewCount || a.profile.id - b.profile.id)
+  const byId = new Map<number, number[]>();
+  for (const row of activity) {
+    const ages = byId.get(row.specialist_id) ?? [];
+    ages.push(Number(row.age_days));
+    byId.set(row.specialist_id, ages);
+  }
+  return profiles.map(profile => ({ profile, score: feedScore(profile, byId.get(profile.id) ?? []) }))
+    .sort((a, b) => b.score - a.score ||
+      b.profile.validReviewCount - a.profile.validReviewCount || a.profile.id - b.profile.id)
     .map(row => row.profile);
 }

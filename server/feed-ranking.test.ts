@@ -1,20 +1,50 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { rankFeed } from './feed-ranking';
-const profile = (id: number, trustedRating: number, validReviewCount = 1) => ({ id, trustedRating, validReviewCount });
-const review = (id: number, age: number, recent = 1) => ({ id, age, recent });
-const ids = (rows: ReturnType<typeof profile>[]) => rows.map(r => r.id);
+import { feedScore, PRIOR_MEAN, rankFeed } from './feed-ranking';
 
-test('fresh low rating outranks old formed five until the rolling cutoff', () => {
-  const rows = [profile(1, 5, 120), profile(2, 1), profile(3, 0, 0)];
-  assert.deepEqual(ids(rankFeed(rows, [review(2, 30)])), [2,1,3]);
-  assert.deepEqual(ids(rankFeed(rows, [review(2, 30.001)])), [1,2,3]);
-  assert.deepEqual(ids(rankFeed(rows, [review(2, 0)])), [2,1,3]);
+const profile = (id: number, trustedRating: number, trustedReviewsCount: number, validReviewCount = trustedReviewsCount) =>
+  ({ id, trustedRating, trustedReviewsCount, validReviewCount });
+const reviews = (specialist_id: number, ages: number[]) => ages.map(age => ({ specialist_id, age_days: String(age) }));
+const established = profile(1, 5, 89);
+const newcomer = profile(2, 5, 1);
+const regular = profile(3, 5, 10);
+const older = [31, 38, 45, 52, 59, 66];
+const frequent = [1, 5, 10, 14, 19, 25, 30, 40, 55, 75];
+
+test('regular activity leads, six older reviews and strong history beat a single recent five', () => {
+  const ranked = rankFeed([newcomer, established, regular], [
+    ...reviews(2, [1]), ...reviews(1, older), ...reviews(3, frequent),
+  ]);
+  assert.deepEqual(ranked, [regular, established, newcomer]);
+  assert.deepEqual(regular, profile(3, 5, 10));
 });
-test('freshness and frequency matter without overwhelming rating or changing profiles', () => {
-  const rows = [profile(1,5),profile(2,4.9),profile(3,4.9),profile(4,4)];
-  const ranked = rankFeed(rows, [review(1,28),review(2,1),review(3,1,4),review(4,0,200)]);
-  assert.deepEqual(ids(ranked), [3,2,1,4]);
-  assert.deepEqual(ranked[0], profile(3,4.9));
-  assert.deepEqual(ids(rankFeed(rows, rows.map(r => review(r.id,1)))), [1,2,3,4]);
+
+test('a day of aging including day 30 to 31 changes scores by at most 2%', () => {
+  for (const [person, ages] of [[established, older.map(age => age - 1)], [regular, frequent], [newcomer, [1]]] as const) {
+    const before = feedScore(person, [...ages]);
+    const after = feedScore(person, ages.map(age => age + 1));
+    assert.ok(after < before && (before - after) / before <= 0.02);
+  }
+});
+
+test('without recent reviews only trusted history determines quality; no profile disappears', () => {
+  const low = profile(4, 4, 2, 80);
+  const empty = profile(5, 0, 0);
+  assert.equal(feedScore(low, []), (2 * 4 + 10 * 4.8) / 12);
+  assert.equal(feedScore(established, [91]), (89 * 5 + 10 * 4.8) / 99);
+  assert.equal(feedScore(profile(6, 0, 20), []), PRIOR_MEAN);
+  assert.equal(feedScore(profile(7, 5, 0), []), PRIOR_MEAN);
+  assert.deepEqual(rankFeed([low, empty, established], []), [established, empty, low]);
+});
+
+test('each review contributes separately up to and including day 90', () => {
+  const a = Math.exp(-0.5 / 45) + Math.exp(-90 / 45);
+  const expected = (5 + 48) / 11 + 0.6 * (1 - Math.exp(-a / 3));
+  assert.ok(Math.abs(feedScore(newcomer, [0.5, 90, 91]) - expected) < 1e-12);
+});
+
+test('equal scores use valid count descending then id ascending', () => {
+  const more = profile(8, 5, 1, 3);
+  const same = profile(9, 5, 1);
+  assert.deepEqual(rankFeed([same, newcomer, more], []), [more, newcomer, same]);
 });
