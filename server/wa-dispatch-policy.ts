@@ -1,7 +1,7 @@
 import { sql, type SQLWrapper } from "drizzle-orm";
 
 export type FirstVisitStatus = "unknown" | "confirmed_new" | "confirmed_returning";
-export type DispatchMessageType = "primary" | "reminder" | "visit_confirmation";
+export type DispatchMessageType = "primary" | "reminder" | "visit_confirmation" | "autoreply";
 
 export interface DispatchCandidateShape {
   id: number;
@@ -36,16 +36,18 @@ export function isConfirmedPriorityCandidate(
 
 export function getDispatchTier(
   candidate: Pick<DispatchCandidateShape, "messageType" | "priority" | "firstVisitStatus" | "manualPresenceVersion" | "bookingSource">,
-): 0 | 1 | 2 | 3 {
+): 0 | 1 | 2 | 3 | 4 {
   // Salon-link (rateus_client) visit questions go first, like manual v1 ones.
   if (candidate.messageType === "visit_confirmation"
     && (candidate.manualPresenceVersion === 1 || candidate.bookingSource === "rateus_client")) return 0;
-  if (isConfirmedPriorityCandidate(candidate)) return 1;
-  if (candidate.messageType === "primary") return 2;
-  return 3;
+  // Requested replies precede review requests but still use ordinary capacity.
+  if (candidate.messageType === "autoreply") return 1;
+  if (isConfirmedPriorityCandidate(candidate)) return 2;
+  if (candidate.messageType === "primary") return 3;
+  return 4;
 }
 
-// Shared with the in-memory ordering above; used by the actual LIMIT 200 query.
+// Apply the same ordering before the dispatcher selects the next queued row.
 export function dispatchTierSql(
   messageType: SQLWrapper,
   priority: SQLWrapper,
@@ -57,10 +59,11 @@ export function dispatchTierSql(
   const salonLink = bookingSource ? sql` OR ${bookingSource} = 'rateus_client'` : sql``;
   return sql`CASE
     WHEN ${messageType} = 'visit_confirmation' AND (${manualPresenceVersion} = 1${salonLink}) THEN 0
+    WHEN ${messageType} = 'autoreply' THEN 1
     WHEN ${messageType} = 'primary' AND ${priority} >= ${newClientPriority}
-      AND ${firstVisitStatus} = 'confirmed_new' THEN 1
-    WHEN ${messageType} = 'primary' THEN 2
-    ELSE 3
+      AND ${firstVisitStatus} = 'confirmed_new' THEN 2
+    WHEN ${messageType} = 'primary' THEN 3
+    ELSE 4
   END`;
 }
 

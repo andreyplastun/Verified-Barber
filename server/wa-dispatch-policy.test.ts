@@ -30,13 +30,28 @@ test("strict tiers are confirmed priority, ordinary primary, then follow-up", ()
     candidate(1, "primary", 100, "confirmed_new"),
   ].sort(compareDispatchCandidates);
   assert.deepEqual(rows.map((row) => row.id), [1, 2, 3]);
-  assert.deepEqual(rows.map(getDispatchTier), [1, 2, 3]);
+  assert.deepEqual(rows.map(getDispatchTier), [2, 3, 4]);
+});
+
+test("already queued autoreply precedes even urgent new-client reviews without bypassing the cap", () => {
+  const reply = { ...candidate(21, "autoreply", 0), deadline: "2026-12-21T09:30:00Z" };
+  const backlog = Array.from({ length: 19 }, (_, i) => ({
+    ...candidate(i + 1, "primary", 100, "confirmed_new"), deadline: "2026-12-20T16:45:00Z",
+  }));
+  const ordered = [...backlog, candidate(20, "primary", 0), reply,
+    candidate(22, "visit_confirmation", 0, "unknown", 1)].sort(compareDispatchCandidates);
+  assert.deepEqual(ordered.slice(0, 3).map(row => row.id), [22, 21, 1]);
+  assert.equal(isConfirmedPriorityCandidate(reply), false);
+  assert.deepEqual(evaluateDispatchBudget(false, {
+    ordinarySent: 19, prioritySent: 10, totalSent: 29,
+    ordinaryLimit: 29, priorityLimit: 10, hardLimit: 29,
+  }), { allowed: false, reason: "hard_limit" });
 });
 
 test("unknown legacy priority is treated as ordinary and cannot bypass", () => {
   const row = candidate(1, "primary", 100, "unknown");
   assert.equal(isConfirmedPriorityCandidate(row), false);
-  assert.equal(getDispatchTier(row), 2);
+  assert.equal(getDispatchTier(row), 3);
   assert.deepEqual(evaluateDispatchBudget(false, {
     ordinarySent: 30,
     prioritySent: 0,
@@ -64,7 +79,7 @@ test("manual v1 confirmation precedes a 200-row primary backlog", async () => {
     bookings.manualPresenceVersion, 100, bookings.bookingSource,
   ));
   assert.match(query.sql, /visit_confirmation.*manual_presence_version.*booking_source.*THEN 0/s);
-  assert.match(query.sql, /primary.*priority.*first_visit_status.*THEN 1/s);
+  assert.match(query.sql, /'autoreply' THEN 1.*primary.*priority.*first_visit_status.*THEN 2/s);
   assert.equal(query.params[0], 100);
   assert.equal(isConfirmedPriorityCandidate(ordered[0]), false);
   assert.deepEqual(evaluateDispatchBudget(false, {
