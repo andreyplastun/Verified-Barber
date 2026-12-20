@@ -7,6 +7,7 @@ export interface AssistBotMessage {
   recipientPhone: string | null;
   instanceId: string | null;
   direction: Direction;
+  personalText?: boolean;
 }
 const object = (v: unknown): Record<string, unknown> | null =>
   v !== null && typeof v === "object" && !Array.isArray(v) ? v as Record<string, unknown> : null;
@@ -52,6 +53,10 @@ export function parseAssistBotPayload(input: unknown) {
       phone: personalPhone(legacy ? row.phone : chatId),
       recipientPhone,
       instanceId: nonEmpty(row.instanceId || row.accountId || root?.instanceId || root?.accountId),
+      // Legacy parsing assumes incoming for older handlers. Auto-replies require evidence.
+      personalText: direction === 'incoming' && !row.isGroup && !row.isGroupMsg &&
+        (row.type === 'chat' || row.type === 'text' || (legacy && row.type == null)) &&
+        (!legacy || !chatId || personalPhone(chatId) === personalPhone(row.phone)),
       direction: legacy ? "incoming" : direction,
     });
   }

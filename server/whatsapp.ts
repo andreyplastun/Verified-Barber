@@ -1,3 +1,4 @@
+import { dispatchAutoReply, logAutoReply } from "./wa-autoreply";
 import {dispatchInvite,finishInvite,recoverInterruptedInvites} from "./master-access/invites";
 import { storage } from "./storage";
 import { simplifyAnonymousReviewCopy } from "./review-message-copy";
@@ -483,7 +484,7 @@ async function sendViaAssistBot(
 ): Promise<string | null> {
   assertReviewDispatchAllowed(messageType);
   if (!IS_PRODUCTION || (source === "claim_invite" && process.env.NODE_ENV !== "production")) {
-    console.log(`[WA_ENV_GUARD] BLOCKED send in non-production env. source=${source} phone=${phone} booking=${bookingId}`);
+    console.log(`[WA_ENV_GUARD] BLOCKED send in non-production env. source=${source} phone=${messageType === "autoreply" ? "***" + phone.slice(-4) : phone} booking=${bookingId}`);
     throw new Error(`[ENV_GUARD] WA sending blocked in non-production environment`);
   }
 
@@ -508,7 +509,7 @@ async function sendViaAssistBot(
 
   const cleanPhone = phone.replace(/\D/g, "");
   // Keep country code as-is for KZ (+7) and UZ (+998); only prepend +7 for bare local KZ numbers.
-  const phoneFormatted = cleanPhone.startsWith("998")
+  const phoneFormatted = messageType === "autoreply" || cleanPhone.startsWith("998")
     ? `+${cleanPhone}`
     : cleanPhone.startsWith("7")
     ? `+${cleanPhone}`
@@ -531,7 +532,7 @@ async function sendViaAssistBot(
     delivery_callback_url: "https://www.rateus.kz/api/webhooks/assistbot-delivery",
   };
 
-  const containsVisitConfirmationToken = source.includes("visit_confirmation") || source === "claim_invite";
+  const containsVisitConfirmationToken = messageType === "autoreply" || source.includes("visit_confirmation") || source === "claim_invite";
   if (containsVisitConfirmationToken) {
     console.log(`[WA_SEND] source=${source} bookingId=${bookingId} content=[redacted]`);
   } else {
@@ -1135,9 +1136,10 @@ async function doSend(msg: typeof waMessages.$inferSelect, source: string = "que
     await storage.markWaMessageSkipped(msg.id, "expired_at_send");
     return false;
   }
+  const logPhone = msg.messageType === "autoreply" ? "***" + msg.customerPhone.slice(-4) : msg.customerPhone;
   const phoneLockClient = await acquirePhoneLock(msg.customerPhone);
   if (!phoneLockClient) {
-    console.log(`[WA_LOCK] Could not acquire lock for phone=${msg.customerPhone} msg=${msg.id} booking=${msg.bookingId} — will retry next cycle`);
+    console.log(`[WA_LOCK] Could not acquire lock for phone=${logPhone} msg=${msg.id} booking=${msg.bookingId} — will retry next cycle`);
     await db.update(waMessages)
       .set({ status: "queued", sendingStartedAt: null } as any)
       .where(eq(waMessages.id, msg.id));
@@ -1177,11 +1179,24 @@ async function doSend(msg: typeof waMessages.$inferSelect, source: string = "que
         await db.update(waMessages)
           .set({ scheduledAt: deferTo, status: "queued", sendingStartedAt: null } as any)
           .where(eq(waMessages.id, msg.id));
-        console.log(`[WA_COOLDOWN] Deferred msg=${msg.id} booking=${msg.bookingId} type=${msg.messageType} phone=${msg.customerPhone} reason=${cooldown.reason} defer_to=${deferTo.toISOString()}`);
+        console.log(`[WA_COOLDOWN] Deferred msg=${msg.id} booking=${msg.bookingId} type=${msg.messageType} phone=${logPhone} reason=${cooldown.reason} defer_to=${deferTo.toISOString()}`);
         return false;
       }
     }
 
+    if (msg.messageType === "autoreply") {
+      const result = await dispatchAutoReply(phoneLockClient, msg.id, msg.customerPhone,
+        process.env.WA_AUTOREPLY_ENABLED === "true" && process.env.NODE_ENV === "production" &&
+        !isBeforeWindowStart() && !isPrimaryPastQuiet(),
+        text => sendViaAssistBot(msg.customerPhone, text, msg.id, "autoreply", "autoreply", msg.createdAt!.getTime()));
+      if (result.skipped) {
+        logAutoReply(msg.customerPhone, `skipped ${result.skipped}`);
+        await storage.markWaMessageSkipped(msg.id, result.skipped);
+        return false;
+      }
+      await storage.markWaMessageSent(msg.id, result.providerId);
+      return true;
+    }
     const presenceBooking = await storage.getBooking(msg.bookingId);
     if (presenceBooking?.manualPresenceVersion && (
       msg.messageType !== "visit_confirmation" ||
@@ -1237,6 +1252,11 @@ async function doSend(msg: typeof waMessages.$inferSelect, source: string = "que
     }
     return true;
   } catch (err: any) {
+    if (msg.messageType === "autoreply") {
+      logAutoReply(msg.customerPhone, "skipped dispatch_error");
+      await storage.markWaMessageFailed(msg.id, "autoreply_dispatch_error");
+      return false;
+    }
     if (err instanceof ReviewRequestsPausedError) return false;
     const newAttempts = (msg.attempts || 0) + 1;
     if (newAttempts >= msg.maxAttempts) {
@@ -1398,7 +1418,7 @@ async function claimWaMessageForDispatch(
       AND wm.status = 'queued'
       AND ${reviewRequestCandidateSql(sql`wm.message_type`)}
       AND (wm.deadline IS NULL OR wm.deadline > NOW())
-      AND EXISTS (
+      AND ((wm.message_type = 'autoreply' AND wm.booking_id = 0 AND wm.specialist_id = 0) OR EXISTS (
         SELECT 1
         FROM bookings b
         WHERE b.id = wm.booking_id
@@ -1421,7 +1441,7 @@ async function claimWaMessageForDispatch(
                ))
              )
            )
-      )
+      ))
       ${priorityGuard}
     RETURNING wm.id
   `);
@@ -1752,6 +1772,23 @@ async function runWaWorkerLoop(): Promise<void> {
           return false;
         }
 
+        if (candidate.messageType === "autoreply") {
+          if (process.env.WA_AUTOREPLY_ENABLED !== "true") {
+            const reason = "disabled";
+            await storage.markWaMessageSkipped(candidate.id, reason);
+            logAutoReply(candidate.customerPhone, `skipped ${reason}`);
+            return false;
+          }
+          if (isPrimaryPastQuiet()) {
+            const tomorrow = new Date(Date.now() + 86400000);
+            await db.update(waMessages).set({ scheduledAt: getAlmatyCutoff(tomorrow, WINDOW_START_HOUR, WINDOW_START_MINUTE) })
+              .where(and(eq(waMessages.id, candidate.id), eq(waMessages.status, "queued")));
+            return false;
+          }
+          // No visit to validate. The shared budget, spacing, claim, phone lock,
+          // opt-out and cooldown guards still apply.
+          return ordinaryBudgetOpen;
+        }
         const booking = await storage.getBooking(candidate.bookingId);
         if (!booking) {
           await storage.markWaMessageSkipped(candidate.id, "booking_not_found");

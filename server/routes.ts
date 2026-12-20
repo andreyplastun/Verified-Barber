@@ -54,6 +54,7 @@ import {
 import { createHmac, randomBytes } from "crypto";
 import { authenticateAssistBot, webhookUrlKey } from "./assistbot-webhook-auth";
 import { getAssistBotDiagnostics, recordAssistBotDiagnostic } from "./assistbot-diagnostics";
+import { enqueueAutoReply, handleAutoReply, isSpecialistPhone } from './wa-autoreply';
 import { parseAssistBotPayload } from "./assistbot-payload";
 import { requireAuthenticatedAdminUserId } from "./admin-enquiry-security";
 import {
@@ -5147,6 +5148,20 @@ ${magicLink}`;
         processed++;
         optedOut ||= result.optedOut;
         confirmed ||= result.specialistVisitDecision === "confirmed";
+        if (!result.optedOut && result.specialistVisitDecision === "ignored" &&
+            enquiry.decision === "ignored" && enquiry.reason === "no_enquiry_code" &&
+            !(assistBotConfig.instanceId && message.instanceId && assistBotConfig.instanceId !== message.instanceId) &&
+            !(assistBotConfig.connectedPhone && message.recipientPhone &&
+              normalizePhone(message.recipientPhone)?.slice(1) !== assistBotConfig.connectedPhone)) {
+          await handleAutoReply(message, process.env.WA_AUTOREPLY_ENABLED === "true", {
+            isSpecialist: phone => isSpecialistPhone(pool, phone),
+            enqueue: async (phone, lang) => {
+              const queued = await enqueueAutoReply(pool, phone, lang);
+              if (queued) wakeQueue();
+              return queued;
+            },
+          });
+        }
       }
       res.json({
         ok: true,

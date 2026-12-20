@@ -333,6 +333,13 @@ app.use((req, res, next) => {
         created_at TIMESTAMP DEFAULT NOW()
       );
 
+      CREATE TABLE IF NOT EXISTS wa_autoreply_log (
+        phone TEXT PRIMARY KEY,
+        last_sent_at TIMESTAMPTZ NOT NULL,
+        lang TEXT NOT NULL
+      );
+      ALTER TABLE wa_autoreply_log ENABLE ROW LEVEL SECURITY;
+
       CREATE TABLE IF NOT EXISTS wa_opt_outs (
         id SERIAL PRIMARY KEY,
         phone TEXT NOT NULL UNIQUE,
