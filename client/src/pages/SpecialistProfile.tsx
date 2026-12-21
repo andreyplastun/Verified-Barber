@@ -1,5 +1,6 @@
 import {isPublishedReview} from "@shared/review-visibility";
 import { useState, useEffect, useRef } from "react";
+import { claimModalDue, recordClaimModal } from "@/lib/claim-modal";
 import { trackProfileView } from "@/lib/analytics";
 import { useRoute, Link } from "wouter";
 import { useQuery } from "@tanstack/react-query";
@@ -22,11 +23,11 @@ import {trackEvent} from "@/lib/analytics";
 export default function SpecialistProfile() {
   const [, params] = useRoute("/specialist/:id");
   const id = params ? parseInt(params.id) : 0;
-  const { currentUser } = useAuth();
+  const { currentUser, authUser, loading: authLoading } = useAuth();
   const { toast } = useToast();
   const { data: specialist, isLoading } = useSpecialist(id, currentUser?.id);
 
-  const { data: claimStatus } = useQuery<{ isClaimed: boolean; suggestClaim?: boolean; hasOwner?: boolean }>({
+  const { data: claimStatus, isFetching: checkingClaim, isError: claimError } = useQuery<{ isClaimed: boolean; suggestClaim?: boolean; hasOwner?: boolean }>({
     queryKey: ['/api/specialists', id, 'claim-status', currentUser?.id ?? 'anon'],
     queryFn: async () => {
       // x-user-id lets the server skip counting logged-in visits toward the
@@ -37,36 +38,40 @@ export default function SpecialistProfile() {
       if (!res.ok) return { isClaimed: true };
       return res.json();
     },
-    enabled: id > 0,
+    enabled: id > 0 && !authLoading,
     // Each fetch counts as one "visit" on the server, so never refetch in the
     // background (focus/reconnect) — one count per real profile open.
-    staleTime: Infinity,
+    staleTime: 0,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   });
 
-  const [showClaimModal,setShowClaimModal]=useState(false);
-  const dismissClaimModal=()=>{setShowClaimModal(false);if(id>0)localStorage.setItem(`claim_modal_seen_${id}`,"1")};
+  const [openClaimId, setOpenClaimId] = useState<number | null>(null);
+  const countedProfile = useRef<number | null>(null);
+  const dismissClaimModal = () => setOpenClaimId(null);
+  const eligible = id > 0 && specialist?.id === id && !authLoading && !currentUser && !authUser &&
+    !checkingClaim && !claimError && claimStatus?.isClaimed === false && !claimStatus.hasOwner;
+  const showClaimModal = eligible && openClaimId === id;
   const showClaimButton = claimStatus && (!claimStatus.isClaimed || (claimStatus.hasOwner && currentUser?.specialistId!==id));
 
-  // Claim modal: never for logged-in users (client or specialist); for anonymous
-  // visitors only after they've opened this unclaimed profile several times.
-  const CLAIM_MODAL_VIEW_THRESHOLD = 10;
-
   useEffect(() => {
-    if (id <= 0 || currentUser) return;
-    if (!showClaimButton || claimStatus?.hasOwner) return;
-    if (localStorage.getItem(`claim_modal_seen_${id}`)) return;
-    const key = `claim_profile_views_${id}`;
-    const views = (parseInt(localStorage.getItem(key) || "0", 10) || 0) + 1;
-    localStorage.setItem(key, String(views));
-    // Trigger either on the server signal (same IP opened this unclaimed
-    // profile 3+ times today) or on the local per-browser view counter.
-    if (claimStatus?.suggestClaim || views >= CLAIM_MODAL_VIEW_THRESHOLD) {
-      const t = setTimeout(() => setShowClaimModal(true), 700);
-      return () => clearTimeout(t);
-    }
-  }, [showClaimButton, id, currentUser, claimStatus?.hasOwner, claimStatus?.suggestClaim]);
+    if (!eligible) { setOpenClaimId(null); return; }
+    const suggested = !!claimStatus?.suggestClaim;
+    try {
+      const count = claimModalDue(localStorage, id, suggested, Date.now(), countedProfile.current !== id);
+      countedProfile.current = id;
+      if (!count) return;
+      const timer = setTimeout(() => {
+        try {
+          // Do not consume a reminder if the visitor left or another tab already showed it.
+          if (claimModalDue(localStorage, id, suggested, Date.now(), false) !== count) return;
+          recordClaimModal(localStorage, id, count, Date.now());
+          setOpenClaimId(id);
+        } catch { /* Storage unavailable: avoid repeating the prompt. */ }
+      }, 700);
+      return () => clearTimeout(timer);
+    } catch { /* Storage unavailable. */ }
+  }, [eligible, id, claimStatus?.suggestClaim]);
 
   // Fetch user's bookings to check if they can leave a review
   const { data: myBookings = [] } = useQuery<Booking[]>({
