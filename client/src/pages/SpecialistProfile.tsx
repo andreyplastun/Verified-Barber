@@ -7,7 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useSpecialist } from "@/hooks/use-specialists";
 import { useAuth } from "@/contexts/AuthContext";
 import { RatingStars } from "@/components/RatingStars";
-import { ChevronLeft, Share2, MapPin, Calendar, User, Star, Image, Info } from "lucide-react";
+import { Check, ChevronLeft, Share2, MapPin, Calendar, User, Star, Image, Info } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
@@ -310,7 +310,36 @@ export default function SpecialistProfile() {
         </div>
 
         {showClaimButton && <div className="mt-4 flex items-center justify-between gap-3 bg-card rounded-2xl p-4 border" data-testid="claim-profile-banner"><span>Это ваш профиль?</span><Button asChild data-testid="button-claim-profile"><Link href={loginUrl(getAttribution(),"claim",id)} onClick={()=>trackEvent('claim_cta_click',{specialistId:id})}>Забрать</Link></Button></div>}
-        <Dialog open={showClaimModal} onOpenChange={open=>{if(!open)dismissClaimModal()}}><DialogContent data-testid="modal-claim-profile"><DialogHeader><DialogTitle>Забрать управление профилем</DialogTitle><DialogDescription>Войдите по номеру WhatsApp, найдите этот профиль и нажмите «Это я». Администратор проверит заявку.</DialogDescription></DialogHeader><Button asChild className="w-full"><Link href={loginUrl(getAttribution(),"claim",id)} onClick={()=>{trackEvent('claim_cta_click',{specialistId:id});dismissClaimModal()}} data-testid="button-claim-modal-login">Войти по номеру WhatsApp</Link></Button></DialogContent></Dialog>
+        <Dialog open={showClaimModal} onOpenChange={open => { if (!open) dismissClaimModal(); }}>
+          <DialogContent className="max-h-[90dvh] overflow-y-auto" data-testid="modal-claim-profile">
+            <DialogHeader className="text-left">
+              <DialogTitle className="pr-6 text-xl">Это ваш профиль?</DialogTitle>
+              <DialogDescription>Заберите его бесплатно и управляйте своей репутацией на Rateus.</DialogDescription>
+            </DialogHeader>
+            <ul className="space-y-2 text-sm">
+              {[
+                "Добавляйте фотографии своих работ.",
+                "Получайте подтверждённые отзывы.",
+                "Привлекайте новых клиентов.",
+                "Подключите онлайн-запись.",
+              ].map(text => (
+                <li key={text} className="flex gap-2">
+                  <Check aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                  {text}
+                </li>
+              ))}
+            </ul>
+            <p className="rounded-lg bg-muted p-3 text-sm">
+              Для входа нужен только ваш номер телефона. Код подтверждения придёт в WhatsApp.
+            </p>
+            <Button asChild className="w-full min-h-11">
+              <Link href={loginUrl(getAttribution(), "claim", id)} onClick={() => {
+                trackEvent("claim_cta_click", { specialistId: id });
+                dismissClaimModal();
+              }} data-testid="button-claim-modal-login">Забрать мой профиль</Link>
+            </Button>
+          </DialogContent>
+        </Dialog>
 
         {/* Work Photos Gallery */}
         {workPhotos.length > 0 && (
