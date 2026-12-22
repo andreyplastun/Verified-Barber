@@ -1,5 +1,6 @@
 import { mastersLandingHtml } from "./masters-landing-html";
-import { homeHtml } from "./seo";
+import { homeHtml, installCityStats, seoSource } from "./seo";
+import { db } from "./db";
 import { type Express } from "express";
 import { createServer as createViteServer, createLogger } from "vite";
 import { type Server } from "http";
@@ -31,6 +32,7 @@ export async function setupVite(server: Server, app: Express) {
     appType: "custom",
   });
 
+  installCityStats(app, seoSource(db));
   app.use(vite.middlewares);
 
   app.use("*", async (req, res, next) => {

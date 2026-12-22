@@ -1,5 +1,6 @@
 import { useSpecialists } from "@/hooks/use-specialists";
 import { lastReviewLabel } from "@/lib/last-review";
+import { CityStatsStrip } from "@/components/CityStatsStrip";
 import { LegalFooter } from "@/components/LegalFooter";
 import { Link, useLocation, useRoute } from "wouter";
 import { MapPin, ArrowRight, Filter, ChevronDown, Star, Info, Search, X } from "lucide-react";
@@ -389,6 +390,9 @@ export default function SpecialistList({ initialBarberCity }: { initialBarberCit
 
       {/* List */}
       <main className="px-4 py-4 space-y-3">
+        {initialBarberCity && cityFilter === initialBarberCity && categoryFilter === 'barber' && (
+          <CityStatsStrip city={initialBarberCity} />
+        )}
         {!loading && role !== 'specialist' && (
           <Link
             href="/for-masters"

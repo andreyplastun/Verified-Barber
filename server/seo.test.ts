@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { once } from 'node:events';
 import express from 'express';
-import { installSeo, installNoIndex, type SeoSource } from './seo';
+import { cityStats, installSeo, installNoIndex, type SeoSource } from './seo';
+import { cityNoun } from '../shared/barber-cities';
 
 const index = readFileSync('client/index.html', 'utf8');
 const example = {
@@ -157,6 +158,10 @@ test('180-day cutoff affects discovery only, keeps new profiles and applies befo
   const city = await (await get('/barbers/almaty')).text();
   assert.ok(!city.includes('/specialist/10'));
   assert.equal(schema(city).numberOfItems, 3);
+  assert.deepEqual(await (await get('/api/barbers/almaty/stats')).json(), {
+    barbersCount: 3, reviewsTotal: 24, price: null,
+  });
+  assert.ok(!city.includes('Цена мужской стрижки'));
   for (const id of [11, 12, 13]) {
     assert.ok(xml.includes(`/specialist/${id}<`));
     assert.ok(city.includes(`href="/specialist/${id}"`));
@@ -166,6 +171,41 @@ test('180-day cutoff affects discovery only, keeps new profiles and applies befo
   assert.equal(profile.status, 200);
   assert.equal(profile.headers.get('x-robots-tag'), null);
   assert.equal(schema(await profile.text()).url, 'https://rateus.kz/specialist/10');
+});
+
+test('city prices require five plain haircuts and use a rounded median, not an average', () => {
+  const haircut = (baseServicePrice: number, baseServiceName = 'Стрижка') =>
+    ({ baseServiceName, baseServicePrice, trustedReviewsCount: 1 });
+  const list = [haircut(6000), haircut(7000), haircut(8050), haircut(11000, ' мужская  СТРИЖКА '),
+    ...['Борода', 'Стрижка бороды', 'Детская стрижка', 'Стрижка + борода', 'Камуфляж',
+      'Базовая стрижка', 'Стрижка мужская/женская', 'Д-е косы'].map(name => haircut(300, name)),
+    haircut(0), haircut(-1)];
+  assert.equal(cityStats(list).price, null);
+  list.push(haircut(9000));
+  assert.deepEqual(cityStats(list).price, { min: 6000, max: 11000, median: 8100 });
+  assert.deepEqual(cityStats([...list, haircut(7900)]).price, { min: 6000, max: 11000, median: 8000 });
+  assert.deepEqual([1, 2, 5, 11, 21].map(n => cityNoun(n, 'барбер')), ['барбер','барбера','барберов','барберов','барбер']);
+  assert.deepEqual([1, 2, 5, 12].map(n => cityNoun(n, 'отзыв')), ['отзыв','отзыва','отзывов','отзывов']);
+});
+
+test('city HTML, descriptions and client share the same cached stats', async t => {
+  let reads = 0;
+  const get = await fixture(t, { profiles: async () => {
+    reads++;
+    return [6000, 7000, 8000, 9500, 11000].map((baseServicePrice, i) => ({
+      ...example, id: i + 1, baseServiceName: 'Мужская стрижка', baseServicePrice,
+    }));
+  } });
+  const html = await (await get('/barbers/almaty')).text();
+  assert.ok(html.includes('В Алматы 5 барберов, всего 60 отзывов. Цена мужской стрижки по профилям мастеров: медиана 8 000 ₸, от 6 000 до 11 000 ₸.'));
+  for (const key of ['name="description"', 'property="og:description"']) {
+    const text = html.split(`<meta ${key} content="`)[1].split('"')[0];
+    assert.ok(text.includes('5 барберов') && text.includes('8 000 ₸') && text.length < 160);
+  }
+  assert.deepEqual(await (await get('/api/barbers/almaty/stats')).json(), {
+    barbersCount: 5, reviewsTotal: 60, price: { median: 8000, min: 6000, max: 11000 },
+  });
+  assert.equal(reads, 1);
 });
 
 test('private routes are noindex, nofollow; public routes unaffected', async t => {
