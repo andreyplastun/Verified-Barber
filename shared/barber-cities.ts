@@ -34,5 +34,5 @@ export type CityCard = Pick<import('./schema').Specialist,
   'id' | 'name' | 'city' | 'specialty' | 'bio' | 'imageUrl' | 'reviewCount' |
   'trustedRating' | 'trustedReviewsCount' | 'validReviewCount' | 'subcategory' |
   'district' | 'workLat' | 'workLng' | 'bookingUrl' | 'whatsapp' | 'instagram' |
-  'baseServiceName' | 'baseServicePrice'> & { category: 'barber'; lastReviewAt: string | null };
+  'baseServiceName' | 'baseServicePrice'> & { category: 'barber'; canBookInApp: boolean; lastReviewAt: string | null };
 export type CityFeed = CitySnapshot & { cards: CityCard[]; districts: string[] };

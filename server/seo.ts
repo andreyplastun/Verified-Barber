@@ -97,6 +97,7 @@ export function seoSource(db: typeof import('./db').db): SeoSource {
           s.specialty, s.bio, s.image_url AS "imageUrl", s.review_count AS "reviewCount",
           s.subcategory, s.district, s.work_lat AS "workLat", s.work_lng AS "workLng",
           s.booking_url AS "bookingUrl", s.instagram,
+          (s.booking_location_id > 0 AND s.booking_staff_id > 0) IS TRUE AS "canBookInApp",
           coalesce(nullif(trim(s.whatsapp), ''), s.phone) AS whatsapp
         FROM candidates c JOIN specialists s ON s.id = c.id
         LEFT JOIN activity a ON a.specialist_id = c.id
@@ -231,6 +232,7 @@ function publicCard(s: CityRow): CityCard {
     subcategory: s.subcategory ?? null, district: s.district ?? null,
     workLat: s.workLat ?? null, workLng: s.workLng ?? null,
     baseServiceName: s.baseServiceName, baseServicePrice: s.baseServicePrice,
+    canBookInApp: !!(s.canBookInApp || (s.altegioCompanyId && s.altegioStaffId)),
     bookingUrl: s.bookingUrl ?? null, whatsapp: s.whatsapp ?? null, instagram: s.instagram ?? null,
   };
 }

@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { Calendar, MessageCircle, Instagram, Phone } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Calendar, Instagram, Phone } from "lucide-react";
+import { FaWhatsapp } from "react-icons/fa";
 import { OnlineBookingDialog } from "@/components/OnlineBookingDialog";
 
 type Channel = "booking_url" | "whatsapp" | "instagram" | "phone";
@@ -15,6 +15,7 @@ interface BookingButtonProps {
     instagram?: string | null;
     altegioCompanyId?: number | null;
     altegioStaffId?: number | null;
+    canBookInApp?: boolean;
     bookingLocationId?: number | null;
     bookingStaffId?: number | null;
   };
@@ -58,7 +59,7 @@ function resolveChannel(s: BookingButtonProps["specialist"]): {
   href: string;
   label: string;
   channel: Channel;
-  Icon: typeof Calendar;
+  Icon: typeof Calendar | typeof FaWhatsapp;
 } | null {
   const bookingUrl = (s.bookingUrl || "").trim();
   if (bookingUrl) {
@@ -66,7 +67,7 @@ function resolveChannel(s: BookingButtonProps["specialist"]): {
   }
   const wa = (s.whatsapp || "").trim() || (s.phone || "").trim();
   if (wa) {
-    return { href: buildWaLink(wa), label: "Записаться через WhatsApp", channel: "whatsapp", Icon: MessageCircle };
+    return { href: buildWaLink(wa), label: "Записаться через WhatsApp", channel: "whatsapp", Icon: FaWhatsapp };
   }
   const ig = (s.instagram || "").trim();
   if (ig) {
@@ -79,44 +80,18 @@ function resolveChannel(s: BookingButtonProps["specialist"]): {
   return null;
 }
 
-export function BookingButton(props: BookingButtonProps) {
-  const { specialist, variant = "default" } = props;
-  // Masters mapped to Altegio: the profile button opens booking inside Rateus.
-  const inApp = (specialist.altegioCompanyId && specialist.altegioStaffId) || (specialist.bookingLocationId && specialist.bookingStaffId);
-  if (variant === "profile" && inApp) {
-    return <RateusBookingButton {...props} />;
-  }
-  return <ExternalBookingButton {...props} />;
-}
-
-function RateusBookingButton({ specialist, className = "" }: BookingButtonProps) {
+export function BookingButton({ specialist, variant = "default", className = "" }: BookingButtonProps) {
   const [open, setOpen] = useState(false);
-  return (
-    <div className={`mb-4 flex justify-center ${className}`}>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="inline-flex items-center justify-center gap-2 whitespace-nowrap transition-all duration-150 hover:opacity-[0.94] active:scale-[0.99]"
-        style={{
-          height: 48, paddingInline: 20, background: "#F4F5F7", border: "1px solid #E5E7EB",
-          borderRadius: 14, color: "#111827", fontWeight: 600, width: "fit-content", maxWidth: 320,
-        }}
-        data-testid={`button-book-rateus-${specialist.id}`}
-      >
-        <Calendar size={18} style={{ color: "#111827" }} />
-        <span className="text-[15px] leading-none">Записаться</span>
-        <span className="text-[14px] leading-none" style={{ color: "rgba(17, 24, 39, 0.65)", fontWeight: 500 }}>онлайн</span>
-      </button>
-      <OnlineBookingDialog specialistId={specialist.id} specialistName={specialist.name} open={open} onOpenChange={setOpen} />
-    </div>
+  const inApp = specialist.canBookInApp || !!(
+    (specialist.altegioCompanyId && specialist.altegioStaffId) ||
+    (specialist.bookingLocationId && specialist.bookingStaffId)
   );
-}
-
-function ExternalBookingButton({ specialist, variant = "default", className = "" }: BookingButtonProps) {
-  const resolved = resolveChannel(specialist);
+  const resolved = inApp
+    ? { href: "", label: "Записаться онлайн", channel: "booking_url" as const, Icon: Calendar }
+    : resolveChannel(specialist);
   if (!resolved) return null;
   const { href, label, channel, Icon } = resolved;
-  const testId = `button-book-${channel}-${specialist.id}`;
+  const testId = `button-book-${inApp ? "rateus" : channel}-${specialist.id}`;
 
   const handleClick = async (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -147,118 +122,33 @@ function ExternalBookingButton({ specialist, variant = "default", className = ""
       }
     }
   };
-  const stopPointer = (e: React.PointerEvent) => e.stopPropagation();
 
-  const mainLabel =
-    channel === "instagram" ? "Написать" :
-    channel === "phone" ? "Позвонить" :
-    "Записаться";
-  const suffixLabel =
-    channel === "booking_url" ? "онлайн" :
-    channel === "whatsapp" ? "в WhatsApp" :
-    channel === "instagram" ? "в Instagram" :
-    "";
-  const iconColor =
-    channel === "whatsapp" ? "#25D366" :
-    channel === "instagram" ? "#E4405F" :
-    undefined;
-
-  if (variant === "feed") {
-    return (
-      <div className={`mt-3 mb-3 flex justify-start ${className}`}>
-        <a
-          href={href}
-          target={channel === "phone" ? undefined : "_blank"}
-          rel="noopener noreferrer"
-          onClick={handleClick}
-          onPointerDown={stopPointer}
-          className="inline-flex items-center gap-2.5 whitespace-nowrap transition-all duration-150 hover:opacity-[0.92] active:opacity-[0.92] active:scale-[0.99]"
-          style={{
-            background: "#374151",
-            color: "#FFFFFF",
-            border: "none",
-            borderRadius: 12,
-            paddingInline: 20,
-            paddingBlock: 7,
-            width: "fit-content",
-            alignSelf: "flex-start",
-          }}
-          data-testid={testId}
-        >
-          <Icon size={16} style={{ color: iconColor ?? "#FFFFFF" }} />
-          <span className="inline-flex flex-col items-start leading-tight">
-            <span style={{ fontSize: 15, fontWeight: 600, lineHeight: 1.2 }}>
-              {mainLabel}
-            </span>
-            {suffixLabel && (
-              <span
-                style={{
-                  fontSize: 12,
-                  fontWeight: 400,
-                  lineHeight: 1.2,
-                  color: "rgba(255, 255, 255, 0.7)",
-                  marginTop: 1,
-                }}
-              >
-                {suffixLabel}
-              </span>
-            )}
-          </span>
-        </a>
-      </div>
-    );
-  }
-
-  if (variant === "profile") {
-    return (
-      <div className={`mb-4 flex justify-center ${className}`}>
-        <a
-          href={channel === "whatsapp" ? "#" : href}
-          target={channel === "phone" ? undefined : "_blank"}
-          rel="noopener noreferrer"
-          onClick={handleClick}
-          className="inline-flex items-center justify-center gap-2 whitespace-nowrap transition-all duration-150 hover:opacity-[0.94] active:scale-[0.99]"
-          style={{
-            height: 48,
-            paddingInline: 20,
-            background: "#F4F5F7",
-            border: "1px solid #E5E7EB",
-            borderRadius: 14,
-            color: "#111827",
-            fontWeight: 600,
-            width: "fit-content",
-            maxWidth: 320,
-          }}
-          data-testid={testId}
-        >
-          <Icon size={18} style={{ color: iconColor ?? "#111827" }} />
-          <span className="text-[15px] leading-none">{mainLabel}</span>
-          {suffixLabel && (
-            <span
-              className="text-[14px] leading-none"
-              style={{ color: "rgba(17, 24, 39, 0.65)", fontWeight: 500 }}
-            >
-              {suffixLabel}
-            </span>
-          )}
-        </a>
-      </div>
-    );
-  }
-
+  const feed = variant === "feed";
+  const style = `inline-flex max-w-full items-center justify-center gap-2 rounded-xl bg-[#374151] font-semibold text-white whitespace-nowrap transition-colors hover:bg-[#273142] active:bg-gray-900 focus-visible:outline-offset-2 ${
+    feed ? "h-10 w-[184px] text-sm" : "h-11 w-[200px] text-[15px]"
+  }`;
+  const content = channel === "whatsapp" ? (
+    <><FaWhatsapp aria-hidden size={19} color="#4ade80" />Записаться</>
+  ) : (
+    <><Icon aria-hidden size={16} />{label}</>
+  );
   return (
-    <a
-      href={href}
-      target={channel === "phone" ? undefined : "_blank"}
-      rel="noopener noreferrer"
-      onClick={handleClick}
-      className={className}
-      data-testid={testId}
-    >
-      <Button className="w-full py-6 rounded-xl font-bold text-lg">
-        <Icon className="mr-2 h-5 w-5" />
-        {label}
-      </Button>
-    </a>
+    <div className={`flex justify-center ${feed ? "mt-3" : ""} ${className}`}>
+      {inApp ? (
+        <button type="button" className={style} data-testid={testId} aria-haspopup="dialog"
+          onClick={e => { e.stopPropagation(); setOpen(true); }}>
+          {content}
+        </button>
+      ) : (
+        <a href={variant === "profile" && channel === "whatsapp" ? "#" : href}
+          target={channel === "phone" ? undefined : "_blank"} rel="noopener noreferrer"
+          aria-label={label} onClick={handleClick} onPointerDown={e => e.stopPropagation()}
+          className={style} data-testid={testId}>
+          {content}
+        </a>
+      )}
+      {inApp && open && <OnlineBookingDialog specialistId={specialist.id} specialistName={specialist.name}
+        open={open} onOpenChange={setOpen} />}
+    </div>
   );
 }
