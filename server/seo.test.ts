@@ -1,0 +1,128 @@
+import { test, type TestContext } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { once } from 'node:events';
+import express from 'express';
+import { installSeo, installNoIndex, type SeoSource } from './seo';
+
+const index = readFileSync('client/index.html', 'utf8');
+const example = {
+  id: 1, name: 'Али "А" </script><script>$&', city: 'Алматы', status: 'active', isActive: true,
+  category: 'barber', trustedRating: 4.86, trustedReviewsCount: 12, validReviewCount: 40,
+  baseServiceName: 'Стрижка & <бритьё>', baseServicePrice: 5000, modified: '2026-12-01',
+  phone: '70000000000', whatsapp: '71111111111', email: 'test@example.org', reviews: [{ comment: 'PRIVATE', rating: 1 }],
+};
+const rows = [example, { ...example, id: 2, name: 'Б' }, { ...example, id: 3, name: 'В' },
+  { ...example, id: 4, isActive: false }, { ...example, id: 5, status: 'pending' },
+  { ...example, id: 6, city: 'Астана' }, { ...example, id: 7, city: 'Астана' },
+  { ...example, id: 8, city: 'Астана', category: 'doctor' }, { ...example, id: 9, status: 'blocked' }];
+async function fixture(t: TestContext, overrides: Partial<SeoSource> = {}) {
+  const app = express();
+  installNoIndex(app);
+  installSeo(app, index, {
+    profile: async id => rows.find(r => r.id === id), entries: async () => rows,
+    profiles: async () => rows, activity: async () => [{ specialist_id: 3, age_days: '1' }], ...overrides,
+  });
+  app.use((_req, res) => res.send(index));
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => { server.close(); server.closeAllConnections(); });
+  const address = server.address();
+  assert.ok(address && typeof address !== 'string');
+  return (path: string) => fetch(`http://127.0.0.1:${address.port}${path}`);
+}
+function schema(html: string) {
+  const match = html.match(/<script type="application\/ld\+json">(.*?)<\/script>/s);
+  assert.ok(match);
+  assert.ok(!match[1].includes('<'));
+  return JSON.parse(match[1]);
+}
+
+test('profile escapes text and attributes, keeps SPA and exposes trusted aggregate only', async t => {
+  const get = await fixture(t);
+  const res = await get('/specialist/1?name=QUERY_SECRET');
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('x-robots-tag'), null);
+  const html = await res.text();
+  assert.ok(html.includes('<div id="root"><main><h1>Али &quot;А&quot; &lt;/script&gt;&lt;script&gt;$&amp;</h1>'));
+  assert.ok(html.includes('Стрижка &amp; &lt;бритьё&gt;'));
+  assert.ok(html.includes('rel="canonical" href="https://rateus.kz/specialist/1"'));
+  assert.match(html, /<title>.*барбер, Алматы: рейтинг и отзывы \| Rateus<\/title>/);
+  assert.match(html, /src="\/src\/main.tsx"/);
+  assert.match(html, /href="\/book\/1"/);
+  assert.doesNotMatch(html, /QUERY_SECRET|<script>|PRIVATE|70000000000|71111111111|test@example.org|whatsapp/i);
+  const data = schema(html);
+  assert.equal(data.name, example.name);
+  assert.deepEqual(data.aggregateRating, { '@type': 'AggregateRating', ratingValue: 4.9, reviewCount: 12 });
+  assert.ok(!('review' in data || 'reviews' in data || 'telephone' in data));
+});
+
+test('no fabricated rating; city is escaped', async t => {
+  const get = await fixture(t, { profile: async () => ({ ...example, city: '<b>город', trustedReviewsCount: 0, trustedRating: 0 }) });
+  const html = await (await get('/specialist/1')).text();
+  assert.match(html, /&lt;b&gt;город/);
+  assert.equal(schema(html).aggregateRating, undefined);
+});
+
+test('robots repeats every restriction for wildcard and named crawlers', async t => {
+  const get = await fixture(t);
+  const res = await get('/robots.txt');
+  assert.match(res.headers.get('content-type')!, /^text\/plain/);
+  const text = await res.text();
+  assert.ok(text.includes('Sitemap: https://rateus.kz/sitemap.xml'));
+  for (const bot of ['*','GPTBot','OAI-SearchBot','ChatGPT-User','ClaudeBot','Claude-SearchBot','Claude-User','PerplexityBot','Google-Extended','Googlebot','Bingbot']) {
+    const group = text.split('\n\n').find(g => g.startsWith(`User-agent: ${bot}\nAllow: /\n`));
+    assert.ok(group, bot);
+    for (const path of ['/api/','/admin','/admin-dashboard','/login','/reset-password','/r/','/review/','/reviews','/visit-confirm/','/claim/','/book/','/specialist-dashboard','/specialist-onboarding']) {
+      assert.ok(group.split('\n').includes(`Disallow: ${path}`));
+    }
+  }
+});
+
+test('sitemap includes only public profiles and qualified cities; cold requests share one read', async t => {
+  let calls = 0;
+  const get = await fixture(t, { entries: async () => { calls++; return rows; } });
+  const [res] = await Promise.all([get('/sitemap.xml'), get('/sitemap.xml')]);
+  assert.equal(calls, 1);
+  assert.match(res.headers.get('content-type')!, /^application\/xml/);
+  const xml = await res.text();
+  assert.deepEqual([...xml.matchAll(/<loc>https:\/\/rateus\.kz([^<]+)<\/loc>/g)].map(m => m[1]),
+    ['/', '/for-masters', '/how-trust-works', '/barbers/almaty', ...[1,2,3,6,7,8].map(id => `/specialist/${id}`)]);
+  assert.match(xml, /<lastmod>2026-12-01<\/lastmod>/);
+});
+
+test('city uses feed activity and stable tie break, with cached HTML and minimum 3 barbers', async t => {
+  let calls = 0;
+  const get = await fixture(t, { profiles: async () => { calls++; return rows; } });
+  const html = await (await get('/barbers/almaty')).text();
+  assert.equal(await (await get('/barbers/almaty?x=abc')).text(), html);
+  assert.doesNotMatch(html, /main.tsx|<script>|PRIVATE/);
+  assert.deepEqual([...html.matchAll(/href="\/specialist\/(\d+)"/g)].map(m => +m[1]), [3,1,2]);
+  const data = schema(html);
+  assert.equal(data['@type'], 'ItemList');
+  assert.equal(data.itemListElement[0].url, 'https://rateus.kz/specialist/3');
+  for (const slug of ['astana', 'karaganda', 'unknown']) {
+    const res = await get(`/barbers/${slug}`);
+    assert.equal(res.status, 404);
+    assert.equal(res.headers.get('x-robots-tag'), 'noindex');
+  }
+  assert.equal(calls, 1);
+});
+
+test('private routes are noindex, nofollow; public routes unaffected', async t => {
+  const get = await fixture(t);
+  for (const path of ['/api/test','/r/x','/review/x','/reviews','/visit-confirm/x','/claim/x','/book/1','/admin','/admin-dashboard','/login','/reset-password','/specialist-dashboard','/specialist-onboarding']) {
+    assert.equal((await get(path)).headers.get('x-robots-tag'), 'noindex, nofollow', path);
+  }
+  for (const path of ['/', '/specialists', '/how-trust-works']) assert.equal((await get(path)).headers.get('x-robots-tag'), null);
+});
+
+test('hidden, pending, blocked, missing and invalid ids return unmodified SPA with 404 noindex', async t => {
+  const get = await fixture(t);
+  for (const id of [4,5,9,99,'abc']) {
+    const res = await get(`/specialist/${id}`);
+    assert.equal(res.status, 404);
+    assert.equal(res.headers.get('x-robots-tag'), 'noindex');
+    assert.equal(await res.text(), index);
+  }
+});

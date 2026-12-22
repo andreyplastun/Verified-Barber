@@ -35,6 +35,7 @@ import { registerSalonBookingLinkRoutes } from "./salon-booking-link";
 import { getAltegioInvalidatedBookingStatus } from "./altegio-attendance-policy";
 import { db } from "./db";
 import { feedActivitySql, rankFeed } from "./feed-ranking";
+import { installNoIndex, publicProfile } from "./seo";
 import { sql, eq } from "drizzle-orm";
 import { appConfig } from "@shared/schema";
 import { enqueueReviewMessage, getWaSettings, setWaSetting, testAssistBotConnection, sendWaMessageNow, backfillMissingReminders, sendDirectWaMessage, upgradeFollowupOnLinkOpen, handleIncomingMessage, isOptOutMessage, wakeClaimApprovalDispatcher } from "./whatsapp";
@@ -537,6 +538,7 @@ export async function registerRoutes(
   app: Express
 ): Promise<Server> {
 
+  installNoIndex(app);
   // SECURITY: derive caller identity from the verified Supabase JWT only.
   // Strips any spoofed client-supplied x-user-id before route handlers run.
   app.use("/api", authenticateRequest);
@@ -1143,7 +1145,7 @@ export async function registerRoutes(
     let specialists = await storage.getSpecialists();
     
     // Filter to only show active specialists (status = 'active' AND isActive = true)
-    specialists = specialists.filter(s => s.status === 'active' && s.isActive);
+    specialists = specialists.filter(publicProfile);
     
     // Apply filters
     if (category && typeof category === 'string') {
