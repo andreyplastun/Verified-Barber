@@ -28,3 +28,11 @@ export function verifiedReviews(count: number) {
 }
 
 export const formatAmount = (n: number) => n.toLocaleString('ru-RU').replace(/\s/g, ' ');
+
+// Public feed fields only; never include activity weights or Altegio prices.
+export type CityCard = Pick<import('./schema').Specialist,
+  'id' | 'name' | 'city' | 'specialty' | 'bio' | 'imageUrl' | 'reviewCount' |
+  'trustedRating' | 'trustedReviewsCount' | 'validReviewCount' | 'subcategory' |
+  'district' | 'workLat' | 'workLng' | 'bookingUrl' | 'whatsapp' | 'instagram' |
+  'baseServiceName' | 'baseServicePrice'> & { category: 'barber'; lastReviewAt: string | null };
+export type CityFeed = CitySnapshot & { cards: CityCard[]; districts: string[] };

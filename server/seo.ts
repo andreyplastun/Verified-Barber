@@ -1,9 +1,11 @@
 import type { Express, Response } from 'express';
 import { sql } from 'drizzle-orm';
 import { categoryLabels } from '../shared/schema';
-import { barberCities as cities, cityNoun, formatAmount, type CityStats, type CitySnapshot } from '../shared/barber-cities';
+import { barberCities as cities, cityNoun, verifiedReviews, formatAmount, type CityStats, type CitySnapshot, type CityCard } from '../shared/barber-cities';
 import { SPECIALIST_CITIES } from './master-access/service';
-import { feedActivitySql, latestTrustedSql, rankFeed } from './feed-ranking';
+import { HALF_LIFE_TAU_DAYS, LOOKBACK_DAYS, trustedReviews, latestTrustedSql, rankCityFeed } from './feed-ranking';
+
+import { CityPrices, type PriceSource, type ReadServices } from './city-prices';
 
 export const STALE_AFTER_DAYS = 180;
 type ReviewDate = { lastReviewAt: Date | null };
@@ -35,11 +37,13 @@ type Listing = { id: number; city: string; category: string; status: string; isA
 type Profile = Listing & { name: string; trustedRating: number; trustedReviewsCount: number; validReviewCount: number };
 type Detail = Profile & { baseServiceName: string | null; baseServicePrice: number | null };
 type Entry = Listing & ReviewDate & { modified: string | null };
+type CityRow = Detail & ReviewDate & PriceSource & { activitySum: number } &
+  Partial<Omit<CityCard, keyof Detail | 'lastReviewAt'>>;
 export type SeoSource = {
   profile(id: number): Promise<Detail | undefined>;
   entries(): Promise<Entry[]>;
-  profiles(): Promise<(Detail & ReviewDate)[]>;
-  activity(): Promise<{ specialist_id: number; age_days: string }[]>;
+  profiles(): Promise<CityRow[]>;
+  readServices?: ReadServices;
 };
 export function publicProfile(s: Pick<Listing, 'status' | 'isActive'>) {
   return s.status === 'active' && s.isActive === true;
@@ -67,14 +71,37 @@ export function seoSource(db: typeof import('./db').db): SeoSource {
         LEFT JOIN (${latestTrustedSql()}) t ON t.specialist_id = s.id
         WHERE ${visible} ORDER BY s.id`)).rows;
     },
-    async profiles() {
-      return (await db.execute<Detail & ReviewDate>(sql`SELECT ${profile}, t."lastReviewAt",
-        s.base_service_name AS "baseServiceName", s.base_service_price AS "baseServicePrice" FROM specialists s
-        LEFT JOIN (${latestTrustedSql()}) t ON t.specialist_id = s.id WHERE ${visible}
-        AND s.category = 'barber' AND s.city IN (${sql.join(SPECIALIST_CITIES.map(c => sql`${c}`), sql`, `)})`)).rows;
+    async readServices(company, staff) {
+      const { fetchBookableServices } = await import('./altegio');
+      return fetchBookableServices(company, staff);
     },
-    async activity() {
-      return (await db.execute<{ specialist_id: number; age_days: string }>(feedActivitySql)).rows;
+    async profiles() {
+      // One grouped pass for the selected barbers, not a row per review.
+      const result = await db.execute<CityRow>(sql`
+        WITH candidates AS (
+          SELECT s.id FROM specialists s WHERE ${visible} AND s.category = 'barber'
+          AND s.city IN (${sql.join(SPECIALIST_CITIES.map(c => sql`${c}`), sql`, `)})
+        ), activity AS (
+          SELECT r.specialist_id, max(r.created_at) AS latest,
+            sum(exp(-((extract(epoch FROM (now() - r.created_at)) / 86400.0)::float8)
+              / ${HALF_LIFE_TAU_DAYS}::float8)) FILTER (
+                WHERE r.created_at >= now() - ${LOOKBACK_DAYS} * interval '24 hours') AS weight
+          ${trustedReviews} AND r.specialist_id IN (SELECT id FROM candidates)
+          GROUP BY r.specialist_id
+        )
+        SELECT s.id, s.city, s.name, s.trusted_rating AS "trustedRating",
+          s.trusted_reviews_count AS "trustedReviewsCount", s.valid_review_count AS "validReviewCount",
+          a.latest AS "lastReviewAt", coalesce(a.weight, 0) AS "activitySum",
+          s.altegio_company_id AS "altegioCompanyId", s.altegio_staff_id AS "altegioStaffId",
+          s.base_service_name AS "baseServiceName", s.base_service_price AS "baseServicePrice",
+          s.specialty, s.bio, s.image_url AS "imageUrl", s.review_count AS "reviewCount",
+          s.subcategory, s.district, s.work_lat AS "workLat", s.work_lng AS "workLng",
+          s.booking_url AS "bookingUrl", s.instagram,
+          coalesce(nullif(trim(s.whatsapp), ''), s.phone) AS whatsapp
+        FROM candidates c JOIN specialists s ON s.id = c.id
+        LEFT JOIN activity a ON a.specialist_id = c.id
+        WHERE a.latest IS NULL OR a.latest >= now() - ${STALE_AFTER_DAYS} * interval '24 hours'`);
+      return result.rows.map(row => ({ ...row, category: 'barber', status: 'active', isActive: true }));
     },
   };
 }
@@ -147,20 +174,13 @@ function spaHtml(index: string, meta: string, body: string) {
     .replace('<div id="root"></div>', () => `<div id="root">${body}</div>`);
 }
 
-const haircutNames = new Set([
-  'стрижка', 'мужская стрижка', 'стрижка мужская', 'классическая мужская стрижка',
-  'мужская классическая стрижка', 'стрижка (мужская)',
-]);
-
-export function cityStats(list: Pick<Detail, 'trustedReviewsCount' | 'baseServiceName' | 'baseServicePrice'>[]): CityStats {
+export function cityStats(list: (PriceSource & { trustedReviewsCount: number })[], cache = new CityPrices()): CityStats {
   const prices: number[] = [];
   let reviewsTotal = 0;
   for (const s of list) {
     reviewsTotal += s.trustedReviewsCount;
-    const name = s.baseServiceName?.trim().toLowerCase().replace(/[\s.,;:!…]+$/u, '')
-      .replace(/\s+/g, ' ').replace(/\s*\(\s*мужская\s*\)$/, ' (мужская)');
-    const price = s.baseServicePrice;
-    if (name && haircutNames.has(name) && price !== null && price > 0) prices.push(price);
+    const price = cache.get(s);
+    if (price !== null) prices.push(price);
   }
   prices.sort((a, b) => a - b);
   const n = prices.length;
@@ -177,9 +197,9 @@ function cityHtml(index: string, city: City, profiles: Profile[], stats: CitySta
   const heading = `Лучшие барберы ${city.where}: рейтинг и отзывы клиентов`;
   const intro = 'Рейтинг основан на отзывах после проверенных визитов. Сравните оценки и откройте профиль барбера, чтобы записаться.';
   const { barbersCount, reviewsTotal, price } = stats;
-  const counts = `${city.where[0].toUpperCase()}${city.where.slice(1)} ${barbersCount} ${cityNoun(barbersCount, 'барбер')}, всего ${reviewsTotal} ${cityNoun(reviewsTotal, 'отзыв')}.`;
+  const counts = `${city.where[0].toUpperCase()}${city.where.slice(1)} ${barbersCount} ${cityNoun(barbersCount, 'барбер')}, всего ${reviewsTotal} ${verifiedReviews(reviewsTotal)}.`;
   const range = price && `от ${formatAmount(price.p10)} до ${formatAmount(price.p90)} ₸`;
-  const sentence = counts + (price ? ` Цена мужской стрижки по профилям мастеров: медиана ${formatAmount(price.median)} ₸, ${range}.` : '');
+  const sentence = counts + (price ? ` Цена мужской стрижки по прайсам мастеров: медиана ${formatAmount(price.median)} ₸, ${range}.` : '');
   const description = counts + (price ? ` Мужская стрижка: ${range}, медиана ${formatAmount(price.median)} ₸.` : '') + ' Сравните рейтинги и запишитесь онлайн.';
   const meta = head(`${heading} | Rateus`, description, `/barbers/${city.slug}`, {
     '@type': 'ItemList', name: heading, numberOfItems: profiles.length,
@@ -200,23 +220,87 @@ function cached<T>(ttl: number, load: () => Promise<T>) {
     return value;
   };
 }
+const HOUR = 60 * 60 * 1000;
+
+function publicCard(s: CityRow): CityCard {
+  return {
+    id: s.id, name: s.name, city: s.city, category: 'barber', specialty: s.specialty ?? '',
+    bio: s.bio ?? '', imageUrl: s.imageUrl ?? '', reviewCount: s.reviewCount ?? 0,
+    trustedRating: s.trustedRating, trustedReviewsCount: s.trustedReviewsCount,
+    validReviewCount: s.validReviewCount, lastReviewAt: s.lastReviewAt?.toISOString() ?? null,
+    subcategory: s.subcategory ?? null, district: s.district ?? null,
+    workLat: s.workLat ?? null, workLng: s.workLng ?? null,
+    baseServiceName: s.baseServiceName, baseServicePrice: s.baseServicePrice,
+    bookingUrl: s.bookingUrl ?? null, whatsapp: s.whatsapp ?? null, instagram: s.instagram ?? null,
+  };
+}
+
 export function installCityStats(app: Express, source: SeoSource, index?: string) {
-  const pages = cached(600000, async () => {
-    const [rows, activity] = await Promise.all([source.profiles(), source.activity()]);
-    const ranked = rankFeed(rows.filter(searchEligible), activity);
-    const result = new Map<string, { stats: CitySnapshot; html?: string }>();
+  const prices = new CityPrices();
+  type Page = { stats: CitySnapshot; cards: CityCard[]; districts: string[]; html?: string };
+  let snapshot: Map<string, Page> | undefined;
+  let listed: CityRow[] = [];
+  function render(rows: CityRow[]) {
+    const result = new Map<string, Page>();
+    const districts = [...new Set(rows.flatMap(row => row.district ? [row.district] : []))];
     for (const city of cities) {
-      const list = barbers(ranked, city);
+      const list = barbers(rows, city);
       if (list.length < 3) continue;
-      const stats = { ...cityStats(list), barberIds: list.map(s => s.id) };
-      result.set(city.slug, { stats, html: index && cityHtml(index, city, list, stats) });
+      const stats = { ...cityStats(list, prices), barberIds: list.map(s => s.id) };
+      result.set(city.slug, { stats, cards: list.map(publicCard), districts,
+        html: index && cityHtml(index, city, list, stats) });
     }
     return result;
-  });
+  }
+
+  // The daily price job never reads Postgres or blocks the hourly snapshot.
+  let priceJobStarted = false;
+  async function refreshPrices(read: ReadServices) {
+    try {
+      const failures = await prices.refresh(listed, read);
+      snapshot = render(listed);
+      if (failures) console.warn(`[city-prices] ${failures} price lists unavailable`);
+    } catch {
+      console.warn('[city-prices] Refresh failed; retaining previous prices');
+    } finally {
+      setTimeout(() => void refreshPrices(read), 24 * HOUR).unref();
+    }
+  }
+
+  // Eager warmup, then one timer per process. Requests never start database work.
+  let pending: Promise<void> | undefined;
+  function refresh() {
+    if (pending) return pending;
+    pending = (async () => {
+      const rows = await source.profiles();
+      const ranked = rankCityFeed(rows.filter(s => publicProfile(s) && searchEligible(s)));
+      const next = render(ranked);
+      const ids = new Set([...next.values()].flatMap(page => page.stats.barberIds));
+      listed = ranked.filter(row => ids.has(row.id));
+      snapshot = next;
+      if (source.readServices && !priceJobStarted) {
+        priceJobStarted = true;
+        void refreshPrices(source.readServices);
+      }
+    })().catch(() => {
+      console.warn('[city-snapshot] Refresh failed; retaining previous snapshot');
+    }).finally(() => { pending = undefined; });
+    return pending;
+  }
+  void refresh();
+  setInterval(refresh, HOUR).unref();
+  const pages = async () => {
+    if (!snapshot) await pending;
+    if (!snapshot) throw new Error('City snapshot unavailable');
+    return snapshot;
+  };
   app.get('/api/barbers/:city/stats', async (req, res) => {
     if (!cities.some(c => c.slug === req.params.city)) return res.status(404).json(null);
     try {
       const page = (await pages()).get(req.params.city);
+      if (page && req.query.cards === '1') {
+        return res.json({ ...page.stats, cards: page.cards, districts: page.districts });
+      }
       res.json(page?.stats ?? null);
     } catch { res.status(503).json(null); }
   });

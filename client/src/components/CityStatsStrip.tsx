@@ -1,12 +1,16 @@
 import { useQuery } from '@tanstack/react-query';
-import { barberCities, cityNoun, verifiedReviews, formatAmount, type CitySnapshot } from '@shared/barber-cities';
+import { barberCities, cityNoun, verifiedReviews, formatAmount, type CitySnapshot, type CityFeed } from '@shared/barber-cities';
 
 export function useCitySnapshot(city?: string) {
   const slug = barberCities.find(c => c.name === city)?.slug;
-  return useQuery<CitySnapshot | null>({
-    queryKey: [`/api/barbers/${slug}/stats`],
+  return useQuery<CityFeed | null>({
+    queryKey: [`/api/barbers/${slug}/stats?cards=1`],
     enabled: !!slug,
-    staleTime: 600_000,
+    staleTime: 3_600_000,
+    refetchInterval: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    refetchOnMount: "always",
   });
 }
 
@@ -29,7 +33,7 @@ export function CityStatsStrip({ city, data }: { city: string; data: CitySnapsho
       </dl>
       {price && (
         <p className="mt-1.5 text-center text-xs text-muted-foreground/80">
-          Цена по профилям мастеров, от {formatAmount(price.p10)} до {formatAmount(price.p90)} ₸
+          Цена по прайсам мастеров, от {formatAmount(price.p10)} до {formatAmount(price.p90)} ₸
         </p>
       )}
     </section>

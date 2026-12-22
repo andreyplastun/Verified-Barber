@@ -1,6 +1,6 @@
 import { useSpecialists } from "@/hooks/use-specialists";
 import { lastReviewLabel } from "@/lib/last-review";
-import { cityCards } from "@shared/barber-cities";
+import { barberCities } from "@shared/barber-cities";
 import { CityStatsStrip, useCitySnapshot } from "@/components/CityStatsStrip";
 import { LegalFooter } from "@/components/LegalFooter";
 import { Link, useLocation, useRoute } from "wouter";
@@ -64,7 +64,6 @@ function formatDistance(m: number): string {
 }
 
 export default function SpecialistList({ initialBarberCity }: { initialBarberCity?: string }) {
-  const { data: specialists, isLoading } = useSpecialists();
   const { user, role, loading } = useAuth();
   const [, setLocation] = useLocation();
   
@@ -81,12 +80,19 @@ export default function SpecialistList({ initialBarberCity }: { initialBarberCit
   const [search, setSearch] = useState('');
   
   const cityPage = initialBarberCity && cityFilter === initialBarberCity && categoryFilter === 'barber' ? initialBarberCity : undefined;
-  const { data: snapshot, isLoading: loadingCity } = useCitySnapshot(cityPage);
+  const { data: snapshot, isLoading: loadingCity } = useCitySnapshot(initialBarberCity);
+  const { data: fullFeed, isLoading } = useSpecialists(!cityPage);
+  const specialists = cityPage ? snapshot?.cards : fullFeed;
 
   // Fetch filter options
-  const { data: filterOptions } = useQuery<{ cities: string[]; districts: string[]; categories: string[] }>({
+  const { data: fullOptions } = useQuery<{ cities: string[]; districts: string[]; categories: string[] }>({
     queryKey: ['/api/filter-options'],
+    enabled: !cityPage,
   });
+  const filterOptions = cityPage ? {
+    cities: barberCities.map(c => c.name), districts: snapshot?.districts ?? [],
+    categories: ['barber', 'doctor', 'trainer', 'manicure', 'cosmetology', 'auto_service'],
+  } : fullOptions;
 
   useEffect(() => {
     if (!loading && role === 'specialist') {
@@ -114,7 +120,7 @@ export default function SpecialistList({ initialBarberCity }: { initialBarberCit
   const filteredAndSortedSpecialists = useMemo(() => {
     if (!specialists) return [];
     
-    let result = cityPage && snapshot ? cityCards(specialists, snapshot.barberIds) : [...specialists];
+    let result = [...specialists];
     
     // Apply category filter
     if (categoryFilter !== 'all') {
@@ -162,7 +168,7 @@ export default function SpecialistList({ initialBarberCity }: { initialBarberCit
     }
     
     return result;
-  }, [specialists, cityPage, snapshot, sortBy, ratingFilter, categoryFilter, countryFilter, cityFilter, districtFilter, geoStatus, userCoords, search]);
+  }, [specialists, sortBy, ratingFilter, categoryFilter, countryFilter, cityFilter, districtFilter, geoStatus, userCoords, search]);
 
   const handleGeoSort = () => {
     if (geoStatus === 'active') {

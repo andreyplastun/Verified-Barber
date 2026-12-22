@@ -48,3 +48,14 @@ test('equal scores use valid count descending then id ascending', () => {
   const same = profile(9, 5, 1);
   assert.deepEqual(rankFeed([same, newcomer, more], []), [more, newcomer, same]);
 });
+
+test('aggregated city activity preserves the per-review scores, order and ties', async () => {
+  const { rankCityFeed, scoreFromActivity } = await import('./feed-ranking');
+  const fixture = [established, newcomer, regular, profile(4, 0, 0), profile(5, 0, 0)];
+  const ages = [older, [1], [...frequent, 90, 91], [], []];
+  const sums = fixture.map((p, i) => ({ ...p, activitySum: ages[i].reduce((sum, age) =>
+    age <= 90 ? sum + Math.exp(-age / 45) : sum, 0) }));
+  sums.forEach((p, i) => assert.equal(scoreFromActivity(p, p.activitySum), feedScore(p, ages[i])));
+  const old = rankFeed(fixture, fixture.flatMap((p, i) => reviews(p.id, ages[i])));
+  assert.deepEqual(rankCityFeed(sums).map(p => p.id), old.map(p => p.id));
+});

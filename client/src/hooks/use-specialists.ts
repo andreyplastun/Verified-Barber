@@ -3,9 +3,10 @@ import { api, buildUrl, type CreateBookingRequest, type CreateReviewRequest } fr
 
 // === SPECIALISTS ===
 
-export function useSpecialists() {
+export function useSpecialists(enabled = true) {
   return useQuery({
     queryKey: [api.specialists.list.path],
+    enabled,
     refetchInterval: 5 * 60_000,
     refetchIntervalInBackground: false,
     queryFn: async () => {

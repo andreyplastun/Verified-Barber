@@ -51,3 +51,4 @@
 - [Booking-only salon link](salon-link-booking.md) — booking by salon public link is separate from Altegio connection; never set altegio_* or reviews.
 - [Login codes outside WA cap](login-codes-outside-cap.md) — login codes never count toward the daily review cap; caps must not block login.
 - [Railway env & Altegio token](railway-env-token.md) — prod Altegio import = polling only; Railway var edits need Deploy; check RECORDS_CURSOR when bookings stop.
+- [Прайсы Altegio](city-price-policy.md) — только для статистики города, никогда не заполнять цены в профилях.

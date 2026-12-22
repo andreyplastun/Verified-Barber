@@ -4,16 +4,17 @@ import { readFileSync } from 'node:fs';
 import { once } from 'node:events';
 import express from 'express';
 import { cityStats, installSeo, installNoIndex, type SeoSource } from './seo';
+import { CityPrices, matchPrice, plainHaircut } from "./city-prices";
 import { cityCards, cityNoun, verifiedReviews } from '../shared/barber-cities';
 
 const index = readFileSync('client/index.html', 'utf8');
 const example = {
-  id: 1, name: 'Али "А" </script><script>$&', city: 'Алматы', status: 'active', isActive: true,
+  activitySum: 0, id: 1, name: 'Али "А" </script><script>$&', city: 'Алматы', status: 'active', isActive: true,
   category: 'barber', trustedRating: 4.86, trustedReviewsCount: 12, validReviewCount: 40, lastReviewAt: new Date(),
   baseServiceName: 'Стрижка & <бритьё>', baseServicePrice: 5000, modified: '2026-12-01',
   phone: '70000000000', whatsapp: '71111111111', email: 'test@example.org', reviews: [{ comment: 'PRIVATE', rating: 1 }],
 };
-const rows = [example, { ...example, id: 2, name: 'Б' }, { ...example, id: 3, name: 'В' },
+const rows = [example, { ...example, id: 2, name: 'Б' }, { ...example, id: 3, name: 'В', activitySum: Math.exp(-1 / 45) },
   { ...example, id: 4, isActive: false }, { ...example, id: 5, status: 'pending' },
   { ...example, id: 6, city: 'Астана' }, { ...example, id: 7, city: 'Астана' },
   { ...example, id: 8, city: 'Астана', category: 'doctor' }, { ...example, id: 9, status: 'blocked' }];
@@ -22,7 +23,7 @@ async function fixture(t: TestContext, overrides: Partial<SeoSource> = {}) {
   installNoIndex(app);
   installSeo(app, index, {
     profile: async id => rows.find(r => r.id === id), entries: async () => rows,
-    profiles: async () => rows, activity: async () => [{ specialist_id: 3, age_days: '1' }], ...overrides,
+    profiles: async () => rows, ...overrides,
   });
   app.use((_req, res) => res.send(index));
   const server = app.listen(0, '127.0.0.1');
@@ -150,7 +151,7 @@ test('180-day cutoff affects discovery only, keeps new profiles and applies befo
   const list = [stale, fresh, empty, { ...fresh, id: 13 },
     ...[stale, fresh, empty].map(s => ({ ...s, city: 'Астана', id: s.id + 10 }))];
   const get = await fixture(t, {
-    profiles: async () => list, entries: async () => list, activity: async () => [],
+    profiles: async () => list, entries: async () => list,
     profile: async id => list.find(s => s.id === id),
   });
   const xml = await (await get('/sitemap.xml')).text();
@@ -182,7 +183,7 @@ test('city prices require five plain haircuts and use a rounded median, not an a
     ({ baseServiceName, baseServicePrice, trustedReviewsCount: 1 });
   const list = [haircut(6000), haircut(7000), haircut(8050), haircut(11000, ' мужская  СТРИЖКА '),
     ...['Борода', 'Стрижка бороды', 'Детская стрижка', 'Стрижка + борода', 'Камуфляж',
-      'Базовая стрижка', 'Стрижка мужская/женская', 'Д-е косы'].map(name => haircut(300, name)),
+      'Базовая стрижка + борода', 'Стрижка мужская/женская', 'Д-е косы'].map(name => haircut(300, name)),
     haircut(0), haircut(-1)];
   assert.equal(cityStats(list).price, null);
   list.push(haircut(9000));
@@ -201,13 +202,13 @@ test('city HTML, descriptions and client share the same cached stats', async t =
     }));
   } });
   const html = await (await get('/barbers/almaty')).text();
-  assert.ok(html.includes('В Алматы 5 барберов, всего 60 отзывов. Цена мужской стрижки по профилям мастеров: медиана 8 000 ₸, от 6 000 до 11 000 ₸.'));
+  assert.ok(html.includes('В Алматы 5 барберов, всего 60 проверенных отзывов. Цена мужской стрижки по прайсам мастеров: медиана 8 000 ₸, от 6 000 до 11 000 ₸.'));
   for (const key of ['name="description"', 'property="og:description"']) {
     const text = html.split(`<meta ${key} content="`)[1].split('"')[0];
     assert.ok(text.includes('5 барберов') && text.includes('8 000 ₸') && text.includes('от 6 000 до 11 000 ₸') && text.length < 160);
   }
   assert.deepEqual(await (await get('/api/barbers/almaty/stats')).json(), {
-    barberIds: [3, 1, 2, 4, 5], barbersCount: 5, reviewsTotal: 60, price: { median: 8000, p10: 6000, p90: 11000 },
+    barberIds: [1, 2, 3, 4, 5], barbersCount: 5, reviewsTotal: 60, price: { median: 8000, p10: 6000, p90: 11000 },
   });
   assert.equal(reads, 1);
 });
@@ -257,4 +258,102 @@ test('city snapshot drives the same cards and HTML including new profiles, witho
   assert.equal(cards[0].id, 2);
   const html = await (await get('/barbers/almaty')).text();
   assert.deepEqual([...html.matchAll(/href="\/specialist\/(\d+)"/g)].map(m => +m[1]), data.barberIds);
+});
+
+const service = (priceMin: number, title = 'Мужская стрижка', priceMax = priceMin) => ({ title, priceMin, priceMax });
+
+test('plain haircut whitelist rejects extras and conflicting price lists', () => {
+  for (const name of ['Базовая стрижка.', ' МУЖСКАЯ  СТРИЖКА! ', 'Стрижка', 'Стрижка мужская',
+    'Классическая мужская стрижка', 'Мужская классическая стрижка', 'Стрижка (мужская)']) assert.ok(plainHaircut(name));
+  for (const title of ['Стрижка + борода', 'Стрижка и укладка', 'Комбо', 'Детская стрижка', 'Стрижка kids',
+    'Стрижка женская', 'ТОП стрижка', 'Стрижка premium', 'Стрижка + камуфляж', 'Beard']) {
+    assert.equal(matchPrice([service(9000, title)]), 'no-match');
+  }
+  assert.equal(matchPrice([]), 'no-match');
+  assert.equal(matchPrice([service(9000), service(9000, 'Стрижка')]), 9000);
+  assert.equal(matchPrice([service(9000), service(9500)]), 'ambiguous');
+  assert.equal(matchPrice([service(9000, 'Стрижка', 9500)]), 'ambiguous');
+});
+
+test('background refresh never mutates profiles, limits concurrency, retries and retains last good value on failure', async () => {
+  const prices = new CityPrices();
+  const list = Array.from({ length: 7 }, (_, i) => Object.freeze({ altegioCompanyId: 1, altegioStaffId: i + 1,
+    baseServiceName: i ? null : 'Базовая стрижка', baseServicePrice: i ? null : 6000 }));
+  let active = 0, peak = 0, calls = 0;
+  await prices.refresh(list, async (_, staff) => {
+    assert.notEqual(staff, 1);
+    peak = Math.max(peak, ++active);
+    await new Promise(resolve => setImmediate(resolve));
+    active--;
+    return [service(8000)];
+  });
+  assert.equal(peak, 3);
+  assert.equal(prices.get({ ...list[1], baseServiceName: 'Стрижка', baseServicePrice: 5500 }), 5500);
+  assert.equal(await prices.refresh(list, async (_, staff) => {
+    if (staff === 2) { calls++; throw new Error('timeout'); }
+    return staff === 3 ? [] : [service(9100)];
+  }), 1);
+  assert.equal(calls, 2);
+  assert.deepEqual(list.map(row => prices.get(row)), [6000, 8000, null, 9100, 9100, 9100, 9100]);
+});
+
+test('Karaganda: manual-only during warmup, zero reviews included, stale excluded, same six cards and bot entries', {timeout: 5000}, async t => {
+  let release!: () => void;
+  const delayed = new Promise<void>(resolve => { release = resolve; });
+  const list = Array.from({length: 7}, (_, i) => Object.freeze({ ...example, city: 'Караганда', id: i + 1,
+    lastReviewAt: i === 6 ? new Date(0) : i === 5 ? null : new Date(), trustedReviewsCount: i === 5 ? 0 : 1,
+    altegioCompanyId: 10, altegioStaffId: i + 1, baseServiceName: i < 4 ? 'Стрижка' : null, baseServicePrice: i < 4 ? 8000 : null }));
+  const calls: number[] = [];
+  const get = await fixture(t, { profiles: async () => list, profile: async () => list[4], readServices: async (_, staff) => {
+    calls.push(staff); await delayed; return [service(9000)];
+  } });
+  const stats = async () => (await get('/api/barbers/karaganda/stats')).json();
+  assert.equal((await stats()).price, null);
+  const path = '/barbers/karaganda';
+  assert.doesNotMatch(await (await get(path)).text(), /по прайсам/);
+  release();
+  await new Promise(resolve => setImmediate(resolve));
+  const result = await stats();
+  assert.deepEqual(calls.sort(), [5, 6]);
+  assert.deepEqual(result.price, {median: 8000, p10: 8000, p90: 9000});
+  assert.equal(result.reviewsTotal, 5);
+  assert.equal(result.barbersCount, 6);
+  assert.deepEqual(cityCards(list, result.barberIds).map(s => s.id), [1,2,3,4,5,6]);
+  const html = await (await get(path)).text();
+  assert.equal(schema(html).numberOfItems, 6);
+  assert.match(html, /В Караганде 6 барберов, всего 5 проверенных отзывов\. Цена мужской стрижки по прайсам мастеров/);
+  assert.ok(html.includes('Новый профиль, отзывов пока нет.'));
+  assert.doesNotMatch(await (await get('/specialist/5')).text(), /Услуги и цены|9 000/);
+});
+
+test('one startup read serves all cities and cards; hourly refresh coalesces and keeps old snapshot on failure', async t => {
+  let tick!: () => Promise<void>;
+  t.mock.method(globalThis, 'setInterval', (fn: typeof tick, ms: number) => {
+    assert.equal(ms, 3600000);
+    tick = fn;
+    return {unref() {}};
+  });
+  let reads = 0, release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const get = await fixture(t, { profiles: async () => {
+    if (++reads === 2) { await gate; throw new Error('offline'); }
+    return reads === 1 ? rows : [...rows, {...example, id: 24}];
+  } });
+  assert.equal(reads, 1);
+  const request = () => get('/api/barbers/almaty/stats?cards=1').then(r => r.json());
+  const start = await request();
+  assert.deepEqual(start.cards.map((s: { id: number }) => s.id), start.barberIds);
+  assert.doesNotMatch(JSON.stringify(start.cards), /activitySum|altegioStaffId|PRIVATE|email/);
+  await Promise.all([get('/barbers/almaty'), get('/api/barbers/astana/stats'), get('/barbers/karaganda'), request()]);
+  assert.equal(reads, 1);
+  const slow = tick();
+  assert.equal(tick(), slow);
+  assert.equal(reads, 2);
+  assert.deepEqual(await request(), start);
+  release();
+  await slow;
+  assert.deepEqual(await request(), start);
+  await tick();
+  assert.equal((await request()).barbersCount, 4);
+  assert.equal(reads, 3);
 });

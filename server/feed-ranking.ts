@@ -9,7 +9,7 @@ export const ACTIVITY_WEIGHT = 0.6;
 
 // Share the trust criteria, not the ranking window. Only the latest aggregate
 // timestamp leaves the server; individual activity rows stay server-side.
-const trustedReviews = sql`
+export const trustedReviews = sql`
   FROM reviews r
   JOIN bookings b ON b.id = r.booking_id
   WHERE r.created_at <= now()
@@ -35,14 +35,18 @@ type Activity = { specialist_id: number; age_days: number | string };
 type Profile = { id: number; trustedRating: number; trustedReviewsCount: number; validReviewCount: number };
 
 export function feedScore(profile: Profile, ages: number[]): number {
-  const n = profile.trustedReviewsCount;
-  const q = n > 0 && profile.trustedRating > 0
-    ? (n * profile.trustedRating + PRIOR_WEIGHT * PRIOR_MEAN) / (n + PRIOR_WEIGHT)
-    : PRIOR_MEAN;
   let a = 0;
   for (const age of ages) {
     if (age >= 0 && age <= LOOKBACK_DAYS) a += Math.exp(-age / HALF_LIFE_TAU_DAYS);
   }
+  return scoreFromActivity(profile, a);
+}
+
+export function scoreFromActivity(profile: Profile, a: number) {
+  const n = profile.trustedReviewsCount;
+  const q = n > 0 && profile.trustedRating > 0
+    ? (n * profile.trustedRating + PRIOR_WEIGHT * PRIOR_MEAN) / (n + PRIOR_WEIGHT)
+    : PRIOR_MEAN;
   const activity = 1 - Math.exp(-a / ACTIVITY_SATURATION_K);
   return q + ACTIVITY_WEIGHT * activity;
 }
@@ -54,7 +58,15 @@ export function rankFeed<T extends Profile>(profiles: T[], activity: Activity[])
     ages.push(Number(row.age_days));
     byId.set(row.specialist_id, ages);
   }
-  return profiles.map(profile => ({ profile, score: feedScore(profile, byId.get(profile.id) ?? []) }))
+  return sortFeed(profiles, profile => feedScore(profile, byId.get(profile.id) ?? []));
+}
+
+export function rankCityFeed<T extends Profile & { activitySum: number }>(profiles: T[]): T[] {
+  return sortFeed(profiles, profile => scoreFromActivity(profile, profile.activitySum));
+}
+
+function sortFeed<T extends Profile>(profiles: T[], score: (profile: T) => number): T[] {
+  return profiles.map(profile => ({ profile, score: score(profile) }))
     .sort((a, b) => b.score - a.score ||
       b.profile.validReviewCount - a.profile.validReviewCount || a.profile.id - b.profile.id)
     .map(row => row.profile);
