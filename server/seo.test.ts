@@ -116,7 +116,15 @@ test('city uses feed activity and stable tie break, with cached HTML and minimum
   const get = await fixture(t, { profiles: async () => { calls++; return rows; } });
   const html = await (await get('/barbers/almaty')).text();
   assert.equal(await (await get('/barbers/almaty?x=abc')).text(), html);
-  assert.doesNotMatch(html, /main.tsx|<script>|PRIVATE/);
+  assert.doesNotMatch(html, /<style>|<script>|PRIVATE/);
+  assert.ok(html.includes('<html lang="ru">'));
+  const heading = 'Лучшие барберы в Алматы: рейтинг и отзывы клиентов';
+  assert.ok(html.includes(`<title>${heading} | Rateus</title>`));
+  assert.ok(html.includes(`<meta property="og:title" content="${heading} | Rateus">`));
+  assert.ok(html.includes('<link rel="canonical" href="https://rateus.kz/barbers/almaty">'));
+  assert.ok(html.includes(`<div id="root"><main><h1>${heading}</h1><p>Рейтинг основан на отзывах`));
+  assert.match(html, /<ol><li>.*Рейтинг: 4\.9 из 5\. Проверенных отзывов: 12\.[\s\S]*<\/ol><\/main><\/div>/);
+  assert.ok(html.includes('src="/src/main.tsx"'));
   assert.deepEqual([...html.matchAll(/href="\/specialist\/(\d+)"/g)].map(m => +m[1]), [3,1,2]);
   const data = schema(html);
   assert.equal(data['@type'], 'ItemList');

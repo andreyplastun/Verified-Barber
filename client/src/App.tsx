@@ -11,6 +11,7 @@ import { ThemeProvider } from "@/contexts/ThemeContext";
 import NotFound from "@/pages/not-found";
 
 import SpecialistList from "@/pages/index";
+import { barberCities } from "@shared/barber-cities";
 import SpecialistProfile from "@/pages/SpecialistProfile";
 import SpecialistReviews from "@/pages/SpecialistReviews";
 import BookingPage from "@/pages/BookingPage";
@@ -163,6 +164,11 @@ function Router() {
       <Route path="/reset-password" component={ResetPasswordPage} />
       <Route path="/signup" component={ToLogin} />
       <Route path="/" component={HomeRoute} />
+      <Route path="/barbers/:city">
+        {({ city }) => (
+          <SpecialistList key={city} initialBarberCity={barberCities.find(c => c.slug === city)?.name} />
+        )}
+      </Route>
       <Route path="/specialist/:id" component={SpecialistProfile} />
       <Route path="/book/:id">
         <ProtectedRoute>

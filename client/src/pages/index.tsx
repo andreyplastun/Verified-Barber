@@ -60,7 +60,7 @@ function formatDistance(m: number): string {
   return `${(m / 1000).toFixed(1)} км`;
 }
 
-export default function SpecialistList() {
+export default function SpecialistList({ initialBarberCity }: { initialBarberCity?: string }) {
   const { data: specialists, isLoading } = useSpecialists();
   const { user, role, loading } = useAuth();
   const [, setLocation] = useLocation();
@@ -71,9 +71,9 @@ export default function SpecialistList() {
   const [userCoords, setUserCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [geoStatus, setGeoStatus] = useState<GeoStatus>('idle');
   const [ratingFilter, setRatingFilter] = useState<RatingFilter>('all');
-  const [categoryFilter, setCategoryFilter] = useState<string>('all');
+  const [categoryFilter, setCategoryFilter] = useState<string>(initialBarberCity ? 'barber' : 'all');
   const [countryFilter, setCountryFilter] = useState<string>('all');
-  const [cityFilter, setCityFilter] = useState<string>('all');
+  const [cityFilter, setCityFilter] = useState<string>(initialBarberCity ?? 'all');
   const [districtFilter, setDistrictFilter] = useState<string>('all');
   const [search, setSearch] = useState('');
   
@@ -199,10 +199,10 @@ export default function SpecialistList() {
     <div className="min-h-screen pb-24 bg-background">
       {/* Header */}
       <header className="pt-12 pb-4 px-6 bg-card border-b border-border">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h1 className="text-2xl font-display font-bold text-foreground">
-              {categoryFilter !== 'all' ? categoryLabels[categoryFilter] || 'Специалисты' : 'Специалисты'}
+              {categoryFilter !== 'all' && !(initialBarberCity && categoryFilter === 'barber') ? categoryLabels[categoryFilter] || 'Специалисты' : 'Специалисты'}
             </h1>
             <p className="mt-1 text-muted-foreground text-sm">
               Барберы, парикмахеры и другие мастера. Выбирай по отзывам клиентов

@@ -1,6 +1,7 @@
 import type { Express, Response } from 'express';
 import { sql } from 'drizzle-orm';
 import { categoryLabels } from '../shared/schema';
+import { barberCities as cities } from '../shared/barber-cities';
 import { SPECIALIST_CITIES } from './master-access/service';
 import { feedActivitySql, rankFeed } from './feed-ranking';
 
@@ -23,11 +24,6 @@ export function installNoIndex(app: Express) {
   });
 }
 
-const cities = [
-  { slug: 'almaty', name: 'Алматы', where: 'в Алматы' },
-  { slug: 'astana', name: 'Астана', where: 'в Астане' },
-  { slug: 'karaganda', name: 'Караганда', where: 'в Караганде' },
-] as const satisfies readonly { slug: string; name: typeof SPECIALIST_CITIES[number]; where: string }[];
 type City = typeof cities[number];
 type Listing = { id: number; city: string; category: string; status: string; isActive: boolean };
 type Profile = Listing & { name: string; trustedRating: number; trustedReviewsCount: number; validReviewCount: number };
@@ -130,13 +126,17 @@ export function profileHtml(index: string, s: Detail) {
     ? `<h2>Услуги и цены</h2><p>${esc(s.baseServiceName)} — ${s.baseServicePrice.toLocaleString('ru-RU')} ₸</p>` : '';
   const body = `<main><h1>${esc(s.name)}</h1><p>${esc(job)}, ${esc(s.city)}</p><p>${rating(s)}</p>${service}
     <a href="/book/${s.id}">Записаться</a></main>`;
+  return spaHtml(index, meta, body);
+}
+
+// Both profiles and city feeds keep their readable HTML until React mounts.
+function spaHtml(index: string, meta: string, body: string) {
   return index.replace('<html lang="en">', '<html lang="ru">')
     .replace('</head>', () => `${meta}</head>`)
     .replace('<div id="root"></div>', () => `<div id="root">${body}</div>`);
 }
 
-// Static city pages have no SPA route. Do not load the client-side 404 over them.
-function cityHtml(city: City, profiles: Profile[]) {
+function cityHtml(index: string, city: City, profiles: Profile[]) {
   const heading = `Лучшие барберы ${city.where}: рейтинг и отзывы клиентов`;
   const intro = 'Рейтинг основан на отзывах после проверенных визитов. Сравните оценки и откройте профиль барбера, чтобы записаться.';
   const meta = head(`${heading} | Rateus`, intro, `/barbers/${city.slug}`, {
@@ -144,9 +144,7 @@ function cityHtml(city: City, profiles: Profile[]) {
     itemListElement: profiles.map((s, i) => ({ '@type': 'ListItem', position: i + 1, name: s.name, url: `${origin}/specialist/${s.id}` })),
   });
   const items = profiles.map(s => `<li><a href="/specialist/${s.id}">${esc(s.name)}</a><br>${rating(s)}</li>`).join('\n');
-  return `<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${meta}
-    <style>body{max-width:44rem;margin:auto;padding:2rem 1rem;background:#f6f7f9;color:#252932;font:1rem/1.55 system-ui}h1{font-size:clamp(1.6rem,5vw,2.2rem);line-height:1.2}a{color:inherit;font-weight:650;text-underline-offset:3px}ol{background:white;border-radius:1rem;padding:0 1rem 0 3rem}li{padding:1rem 0;color:#565d6a;overflow-wrap:anywhere}li+li{border-top:1px solid #eee}li a{color:#252932;font-size:1.1rem}</style>
-    </head><body><a href="/">Rateus</a><main><h1>${esc(heading)}</h1><p>${intro}</p><ol>${items}</ol></main></body></html>`;
+  return spaHtml(index, meta, `<main><h1>${esc(heading)}</h1><p>${intro}</p><ol>${items}</ol></main>`);
 }
 
 // Coalesce simultaneous cold requests; never cache a failed read.
@@ -170,7 +168,7 @@ export function installSeo(app: Express, index: string, source: SeoSource) {
     const result = new Map<string, string>();
     for (const city of cities) {
       const list = barbers(ranked, city).slice(0, 50);
-      if (list.length >= 3) result.set(city.slug, cityHtml(city, list));
+      if (list.length >= 3) result.set(city.slug, cityHtml(index, city, list));
     }
     return result;
   });
