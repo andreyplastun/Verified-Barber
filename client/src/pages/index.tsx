@@ -205,7 +205,7 @@ export default function SpecialistList() {
               {categoryFilter !== 'all' ? categoryLabels[categoryFilter] || 'Специалисты' : 'Специалисты'}
             </h1>
             <p className="mt-1 text-muted-foreground text-sm">
-              Запишись к проверенным специалистам
+              Барберы, парикмахеры и другие мастера. Выбирай по отзывам клиентов
             </p>
           </div>
           <div className="flex items-center gap-1 shrink-0">

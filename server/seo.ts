@@ -87,6 +87,18 @@ function sitemap(rows: Entry[]) {
     ...cities.filter(c => barbers(rows, c).length >= 3).map(c => url(`/barbers/${c.slug}`)),
     ...rows.filter(publicProfile).map(s => url(`/specialist/${s.id}`, s.modified)), '</urlset>'].join('\n');
 }
+export function homeHtml(index: string) {
+  const title = 'Rateus: рейтинг специалистов в Казахстане. Барберы, парикмахеры, мастера';
+  const description = 'Отзывы клиентов и рейтинг проверенных специалистов в Алматы, Астане и Караганде: барберы, парикмахеры и другие мастера. Выберите по отзывам и запишитесь онлайн.';
+  return index.replace('</head>', () => `<title>${esc(title)}</title>
+    <meta name="description" content="${esc(description)}">
+    <link rel="canonical" href="${origin}/">
+    <meta property="og:title" content="${esc(title)}">
+    <meta property="og:description" content="${esc(description)}">
+    <meta property="og:url" content="${origin}/">
+    <meta property="og:type" content="website">
+  </head>`);
+}
 function head(title: string, description: string, path: string, schema: object) {
   const canonical = origin + path;
   const json = JSON.stringify({ '@context': 'https://schema.org', ...schema }).replaceAll('<', '\\u003c');
@@ -149,6 +161,8 @@ function cached<T>(ttl: number, load: () => Promise<T>) {
   };
 }
 export function installSeo(app: Express, index: string, source: SeoSource) {
+  const home = homeHtml(index);
+  app.get('/', (_req, res) => res.type('html').send(home));
   const xml = cached(3600000, async () => sitemap(await source.entries()));
   const pages = cached(600000, async () => {
     const [rows, activity] = await Promise.all([source.profiles(), source.activity()]);

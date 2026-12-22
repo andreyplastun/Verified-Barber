@@ -38,6 +38,26 @@ function schema(html: string) {
   return JSON.parse(match[1]);
 }
 
+test('home alone serves exact SEO and Open Graph metadata without client JS', async t => {
+  const get = await fixture(t);
+  const title = 'Rateus: рейтинг специалистов в Казахстане. Барберы, парикмахеры, мастера';
+  const description = 'Отзывы клиентов и рейтинг проверенных специалистов в Алматы, Астане и Караганде: барберы, парикмахеры и другие мастера. Выберите по отзывам и запишитесь онлайн.';
+  const res = await get('/');
+  assert.equal(res.status, 200);
+  const html = await res.text();
+  const head = html.split('</head>')[0];
+  assert.ok(head.includes(`<title>${title}</title>`));
+  assert.ok(head.includes(`<meta name="description" content="${description}">`));
+  assert.ok(head.includes(`<meta property="og:title" content="${title}">`));
+  assert.ok(head.includes(`<meta property="og:description" content="${description}">`));
+  assert.ok(head.includes('<link rel="canonical" href="https://rateus.kz/">'));
+  assert.equal(await (await get('/?utm_source=test')).text(), html);
+  for (const path of ['/barbers/almaty', '/specialist/1', '/for-masters']) {
+    const other = await (await get(path)).text();
+    assert.ok(!other.includes(title) && !other.includes(description), path);
+  }
+});
+
 test('profile escapes text and attributes, keeps SPA and exposes trusted aggregate only', async t => {
   const get = await fixture(t);
   const res = await get('/specialist/1?name=QUERY_SECRET');
