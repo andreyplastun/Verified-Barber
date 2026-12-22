@@ -1,7 +1,7 @@
 import type { Express, Response } from 'express';
 import { sql } from 'drizzle-orm';
 import { categoryLabels } from '../shared/schema';
-import { barberCities as cities, cityNoun, formatAmount, type CityStats } from '../shared/barber-cities';
+import { barberCities as cities, cityNoun, formatAmount, type CityStats, type CitySnapshot } from '../shared/barber-cities';
 import { SPECIALIST_CITIES } from './master-access/service';
 import { feedActivitySql, latestTrustedSql, rankFeed } from './feed-ranking';
 
@@ -119,6 +119,7 @@ function head(title: string, description: string, path: string, schema: object) 
     <script type="application/ld+json">${json}</script>`;
 }
 function rating(s: Profile) {
+  if (s.trustedReviewsCount === 0) return 'Новый профиль, отзывов пока нет.';
   return `Рейтинг: ${s.trustedRating.toFixed(1)} из 5. Проверенных отзывов: ${s.trustedReviewsCount}.`;
 }
 export function profileHtml(index: string, s: Detail) {
@@ -146,22 +147,29 @@ function spaHtml(index: string, meta: string, body: string) {
     .replace('<div id="root"></div>', () => `<div id="root">${body}</div>`);
 }
 
+const haircutNames = new Set([
+  'стрижка', 'мужская стрижка', 'стрижка мужская', 'классическая мужская стрижка',
+  'мужская классическая стрижка', 'стрижка (мужская)',
+]);
+
 export function cityStats(list: Pick<Detail, 'trustedReviewsCount' | 'baseServiceName' | 'baseServicePrice'>[]): CityStats {
   const prices: number[] = [];
   let reviewsTotal = 0;
   for (const s of list) {
     reviewsTotal += s.trustedReviewsCount;
-    const name = s.baseServiceName?.trim().toLowerCase().replace(/\s+/g, ' ');
+    const name = s.baseServiceName?.trim().toLowerCase().replace(/[\s.,;:!…]+$/u, '')
+      .replace(/\s+/g, ' ').replace(/\s*\(\s*мужская\s*\)$/, ' (мужская)');
     const price = s.baseServicePrice;
-    if ((name === 'мужская стрижка' || name === 'стрижка') && price !== null && price > 0) prices.push(price);
+    if (name && haircutNames.has(name) && price !== null && price > 0) prices.push(price);
   }
   prices.sort((a, b) => a - b);
   const n = prices.length;
   if (n < 5) return { barbersCount: list.length, reviewsTotal, price: null };
   const middle = Math.floor(n / 2);
   const median = n % 2 ? prices[middle] : (prices[middle - 1] + prices[middle]) / 2;
+  const percentile = (p: number) => Math.round(prices[Math.ceil(n * p / 100) - 1] / 100) * 100;
   return { barbersCount: list.length, reviewsTotal, price: {
-    median: Math.round(median / 100) * 100, min: prices[0], max: prices[n - 1],
+    median: Math.round(median / 100) * 100, p10: percentile(10), p90: percentile(90),
   } };
 }
 
@@ -170,8 +178,9 @@ function cityHtml(index: string, city: City, profiles: Profile[], stats: CitySta
   const intro = 'Рейтинг основан на отзывах после проверенных визитов. Сравните оценки и откройте профиль барбера, чтобы записаться.';
   const { barbersCount, reviewsTotal, price } = stats;
   const counts = `${city.where[0].toUpperCase()}${city.where.slice(1)} ${barbersCount} ${cityNoun(barbersCount, 'барбер')}, всего ${reviewsTotal} ${cityNoun(reviewsTotal, 'отзыв')}.`;
-  const sentence = counts + (price ? ` Цена мужской стрижки по профилям мастеров: медиана ${formatAmount(price.median)} ₸, от ${formatAmount(price.min)} до ${formatAmount(price.max)} ₸.` : '');
-  const description = counts + (price ? ` Медианная цена мужской стрижки — ${formatAmount(price.median)} ₸.` : '') + ' Сравните рейтинги и запишитесь онлайн.';
+  const range = price && `от ${formatAmount(price.p10)} до ${formatAmount(price.p90)} ₸`;
+  const sentence = counts + (price ? ` Цена мужской стрижки по профилям мастеров: медиана ${formatAmount(price.median)} ₸, ${range}.` : '');
+  const description = counts + (price ? ` Мужская стрижка: ${range}, медиана ${formatAmount(price.median)} ₸.` : '') + ' Сравните рейтинги и запишитесь онлайн.';
   const meta = head(`${heading} | Rateus`, description, `/barbers/${city.slug}`, {
     '@type': 'ItemList', name: heading, numberOfItems: profiles.length,
     itemListElement: profiles.map((s, i) => ({ '@type': 'ListItem', position: i + 1, name: s.name, url: `${origin}/specialist/${s.id}` })),
@@ -195,11 +204,11 @@ export function installCityStats(app: Express, source: SeoSource, index?: string
   const pages = cached(600000, async () => {
     const [rows, activity] = await Promise.all([source.profiles(), source.activity()]);
     const ranked = rankFeed(rows.filter(searchEligible), activity);
-    const result = new Map<string, { stats: CityStats; html?: string }>();
+    const result = new Map<string, { stats: CitySnapshot; html?: string }>();
     for (const city of cities) {
-      const list = barbers(ranked, city).slice(0, 50);
+      const list = barbers(ranked, city);
       if (list.length < 3) continue;
-      const stats = cityStats(list);
+      const stats = { ...cityStats(list), barberIds: list.map(s => s.id) };
       result.set(city.slug, { stats, html: index && cityHtml(index, city, list, stats) });
     }
     return result;

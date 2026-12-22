@@ -1,6 +1,7 @@
 import { useSpecialists } from "@/hooks/use-specialists";
 import { lastReviewLabel } from "@/lib/last-review";
-import { CityStatsStrip } from "@/components/CityStatsStrip";
+import { cityCards } from "@shared/barber-cities";
+import { CityStatsStrip, useCitySnapshot } from "@/components/CityStatsStrip";
 import { LegalFooter } from "@/components/LegalFooter";
 import { Link, useLocation, useRoute } from "wouter";
 import { MapPin, ArrowRight, Filter, ChevronDown, Star, Info, Search, X } from "lucide-react";
@@ -79,6 +80,9 @@ export default function SpecialistList({ initialBarberCity }: { initialBarberCit
   const [districtFilter, setDistrictFilter] = useState<string>('all');
   const [search, setSearch] = useState('');
   
+  const cityPage = initialBarberCity && cityFilter === initialBarberCity && categoryFilter === 'barber' ? initialBarberCity : undefined;
+  const { data: snapshot, isLoading: loadingCity } = useCitySnapshot(cityPage);
+
   // Fetch filter options
   const { data: filterOptions } = useQuery<{ cities: string[]; districts: string[]; categories: string[] }>({
     queryKey: ['/api/filter-options'],
@@ -95,7 +99,7 @@ export default function SpecialistList({ initialBarberCity }: { initialBarberCit
   const scrollRestored = useRef(false);
   useEffect(() => {
     if (scrollRestored.current) return;
-    if (isLoading || !specialists) return;
+    if (isLoading || loadingCity || !specialists) return;
     const saved = sessionStorage.getItem('feed-scroll');
     if (saved) {
       const y = parseInt(saved, 10);
@@ -105,12 +109,12 @@ export default function SpecialistList({ initialBarberCity }: { initialBarberCit
       sessionStorage.removeItem('feed-scroll');
     }
     scrollRestored.current = true;
-  }, [isLoading, specialists]);
+  }, [isLoading, loadingCity, specialists]);
 
   const filteredAndSortedSpecialists = useMemo(() => {
     if (!specialists) return [];
     
-    let result = [...specialists];
+    let result = cityPage && snapshot ? cityCards(specialists, snapshot.barberIds) : [...specialists];
     
     // Apply category filter
     if (categoryFilter !== 'all') {
@@ -158,7 +162,7 @@ export default function SpecialistList({ initialBarberCity }: { initialBarberCit
     }
     
     return result;
-  }, [specialists, sortBy, ratingFilter, categoryFilter, countryFilter, cityFilter, districtFilter, geoStatus, userCoords, search]);
+  }, [specialists, cityPage, snapshot, sortBy, ratingFilter, categoryFilter, countryFilter, cityFilter, districtFilter, geoStatus, userCoords, search]);
 
   const handleGeoSort = () => {
     if (geoStatus === 'active') {
@@ -187,7 +191,7 @@ export default function SpecialistList({ initialBarberCity }: { initialBarberCit
     return <div className="p-5 text-muted-foreground">Загрузка...</div>;
   }
 
-  if (isLoading) {
+  if (isLoading || loadingCity) {
     return (
       <div className="min-h-screen pt-20 px-4 space-y-3 bg-background">
         {[1, 2, 3].map((i) => (
@@ -390,8 +394,8 @@ export default function SpecialistList({ initialBarberCity }: { initialBarberCit
 
       {/* List */}
       <main className="px-4 py-4 space-y-3">
-        {initialBarberCity && cityFilter === initialBarberCity && categoryFilter === 'barber' && (
-          <CityStatsStrip city={initialBarberCity} />
+        {cityPage && snapshot && !search.trim() && districtFilter === 'all' && ratingFilter === 'all' && filteredAndSortedSpecialists.length === snapshot.barbersCount && (
+          <CityStatsStrip city={cityPage} data={snapshot} />
         )}
         {!loading && role !== 'specialist' && (
           <Link
@@ -409,6 +413,7 @@ export default function SpecialistList({ initialBarberCity }: { initialBarberCit
           </Link>
         )}
         {filteredAndSortedSpecialists.flatMap((specialist, index) => {
+          const reviewDate = lastReviewLabel(specialist.lastReviewAt, 'feed');
           const isGeo = geoStatus === 'active' && !!userCoords;
           const dist = isGeo ? specDistance(specialist as any, userCoords!) : null;
           const hasDist = dist != null && isFinite(dist);
@@ -502,18 +507,11 @@ export default function SpecialistList({ initialBarberCity }: { initialBarberCit
                       const tr = (specialist as any).trustedRating || 0;
                       const isNew = trc < 3;
                       const noData = tr === 0;
-                      const label = lastReviewLabel(specialist.lastReviewAt, 'feed');
-                      const reviewDate = label && (
-                        <span className="text-right text-xs font-normal text-muted-foreground/70 max-[440px]:max-w-[120px]">
-                          {label}
-                        </span>
-                      );
-                      
                       if (isNew) {
-                        return <><span className="text-sm text-muted-foreground" data-testid="text-new-profile">Новый профиль</span>{reviewDate}</>;
+                        return <span className="text-sm text-muted-foreground" data-testid="text-new-profile">Новый профиль</span>;
                       }
                       if (noData) {
-                        return <><span className="text-sm text-muted-foreground" data-testid="text-no-data">Недостаточно данных</span>{reviewDate}</>;
+                        return <span className="text-sm text-muted-foreground" data-testid="text-no-data">Недостаточно данных</span>;
                       }
                       return (
                         <>
@@ -533,7 +531,6 @@ export default function SpecialistList({ initialBarberCity }: { initialBarberCit
                               return 'отзывов';
                             })()}
                           </span>
-                          {reviewDate}
                           {((specialist as any).validReviewCount || 0) >= 10 ? (
                             <span className="text-xs text-emerald-600" data-testid="badge-rating-formed">Сформированный</span>
                           ) : (
@@ -576,6 +573,11 @@ export default function SpecialistList({ initialBarberCity }: { initialBarberCit
               </div>
             </Link>
             <BookingButton specialist={specialist as any} variant="feed" />
+            {reviewDate && (
+              <p className="mt-2 w-full whitespace-nowrap text-left text-xs font-normal text-muted-foreground/70">
+                {reviewDate}
+              </p>
+            )}
             </div>
           </motion.div>,
           ];

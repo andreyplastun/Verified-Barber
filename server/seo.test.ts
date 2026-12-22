@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { once } from 'node:events';
 import express from 'express';
 import { cityStats, installSeo, installNoIndex, type SeoSource } from './seo';
-import { cityNoun } from '../shared/barber-cities';
+import { cityCards, cityNoun, verifiedReviews } from '../shared/barber-cities';
 
 const index = readFileSync('client/index.html', 'utf8');
 const example = {
@@ -83,6 +83,8 @@ test('no fabricated rating; city is escaped', async t => {
   const html = await (await get('/specialist/1')).text();
   assert.match(html, /&lt;b&gt;город/);
   assert.equal(schema(html).aggregateRating, undefined);
+  assert.doesNotMatch(html, /Рейтинг: 0|Проверенных отзывов: 0/);
+  assert.equal(html.split('Новый профиль, отзывов пока нет.').length - 1, 3);
 });
 
 test('robots repeats every restriction for wildcard and named crawlers', async t => {
@@ -158,8 +160,10 @@ test('180-day cutoff affects discovery only, keeps new profiles and applies befo
   const city = await (await get('/barbers/almaty')).text();
   assert.ok(!city.includes('/specialist/10'));
   assert.equal(schema(city).numberOfItems, 3);
+  assert.ok(city.includes('Новый профиль, отзывов пока нет.'));
+  assert.ok(!city.includes('Рейтинг: 0.0'));
   assert.deepEqual(await (await get('/api/barbers/almaty/stats')).json(), {
-    barbersCount: 3, reviewsTotal: 24, price: null,
+    barberIds: [11, 13, 12], barbersCount: 3, reviewsTotal: 24, price: null,
   });
   assert.ok(!city.includes('Цена мужской стрижки'));
   for (const id of [11, 12, 13]) {
@@ -182,8 +186,8 @@ test('city prices require five plain haircuts and use a rounded median, not an a
     haircut(0), haircut(-1)];
   assert.equal(cityStats(list).price, null);
   list.push(haircut(9000));
-  assert.deepEqual(cityStats(list).price, { min: 6000, max: 11000, median: 8100 });
-  assert.deepEqual(cityStats([...list, haircut(7900)]).price, { min: 6000, max: 11000, median: 8000 });
+  assert.deepEqual(cityStats(list).price, { p10: 6000, p90: 11000, median: 8100 });
+  assert.deepEqual(cityStats([...list, haircut(7900)]).price, { p10: 6000, p90: 11000, median: 8000 });
   assert.deepEqual([1, 2, 5, 11, 21].map(n => cityNoun(n, 'барбер')), ['барбер','барбера','барберов','барберов','барбер']);
   assert.deepEqual([1, 2, 5, 12].map(n => cityNoun(n, 'отзыв')), ['отзыв','отзыва','отзывов','отзывов']);
 });
@@ -200,10 +204,10 @@ test('city HTML, descriptions and client share the same cached stats', async t =
   assert.ok(html.includes('В Алматы 5 барберов, всего 60 отзывов. Цена мужской стрижки по профилям мастеров: медиана 8 000 ₸, от 6 000 до 11 000 ₸.'));
   for (const key of ['name="description"', 'property="og:description"']) {
     const text = html.split(`<meta ${key} content="`)[1].split('"')[0];
-    assert.ok(text.includes('5 барберов') && text.includes('8 000 ₸') && text.length < 160);
+    assert.ok(text.includes('5 барберов') && text.includes('8 000 ₸') && text.includes('от 6 000 до 11 000 ₸') && text.length < 160);
   }
   assert.deepEqual(await (await get('/api/barbers/almaty/stats')).json(), {
-    barbersCount: 5, reviewsTotal: 60, price: { median: 8000, min: 6000, max: 11000 },
+    barberIds: [3, 1, 2, 4, 5], barbersCount: 5, reviewsTotal: 60, price: { median: 8000, p10: 6000, p90: 11000 },
   });
   assert.equal(reads, 1);
 });
@@ -224,4 +228,33 @@ test('hidden, pending, blocked, missing and invalid ids return unmodified SPA wi
     assert.equal(res.headers.get('x-robots-tag'), 'noindex');
     assert.equal(await res.text(), index);
   }
+});
+
+test('verified review labels use Russian one, few and many forms including teens', () => {
+  for (const n of [1, 21, 751]) assert.equal(verifiedReviews(n), 'проверенный отзыв');
+  for (const n of [2, 3, 4, 22, 104]) assert.equal(verifiedReviews(n), 'проверенных отзыва');
+  for (const n of [0, 5, 11, 12, 13, 14, 115]) assert.equal(verifiedReviews(n), 'проверенных отзывов');
+});
+
+test('nearest-rank percentiles round to 100 and exclude outliers; only plain haircuts count', () => {
+  const names = ['Стрижка мужская', 'классическая мужская стрижка', 'Стрижка (мужская)', 'Мужская стрижка.  ', 'Стрижка!'];
+  const rows = [100, 6049, 7000, 8000, 8100, 9000, 9200, 10000, 11000, 11750, 25000].map((baseServicePrice, i) =>
+    ({ baseServicePrice, baseServiceName: names[i % names.length], trustedReviewsCount: 1 }));
+  for (const baseServiceName of ['ТОП-барбер стрижка', 'Мужская стрижка + укладка', 'Стрижка + камуфляж', 'Стрижка мужская + борода', 'Стрижка (детская)']) {
+    rows.push({baseServicePrice: 50000, baseServiceName, trustedReviewsCount: 1});
+  }
+  assert.deepEqual(cityStats(rows).price, {p10: 6000, p90: 11800, median: 9000});
+});
+
+test('city snapshot drives the same cards and HTML including new profiles, without stale rows or 50-card truncation', async t => {
+  const list = Array.from({length: 52}, (_, i) => ({ ...example, id: i + 1,
+    lastReviewAt: i === 0 ? new Date(0) : i === 1 ? null : new Date(), trustedReviewsCount: i === 1 ? 0 : 10 }));
+  const get = await fixture(t, { profiles: async () => list });
+  const data = await (await get('/api/barbers/almaty/stats')).json();
+  const cards = cityCards(list, data.barberIds);
+  assert.equal(data.barbersCount, 51);
+  assert.equal(cards.length, data.barbersCount);
+  assert.equal(cards[0].id, 2);
+  const html = await (await get('/barbers/almaty')).text();
+  assert.deepEqual([...html.matchAll(/href="\/specialist\/(\d+)"/g)].map(m => +m[1]), data.barberIds);
 });
