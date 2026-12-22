@@ -22,14 +22,14 @@ export const api = {
       method: 'GET' as const,
       path: '/api/specialists',
       responses: {
-        200: z.array(z.custom<typeof specialists.$inferSelect>()),
+        200: z.array(z.custom<typeof specialists.$inferSelect & { lastReviewAt: string | null }>()),
       },
     },
     get: {
       method: 'GET' as const,
       path: '/api/specialists/:id',
       responses: {
-        200: z.custom<typeof specialists.$inferSelect & { reviews: typeof reviews.$inferSelect[] }>(),
+        200: z.custom<typeof specialists.$inferSelect & { lastReviewAt: string | null; reviews: typeof reviews.$inferSelect[] }>(),
         404: errorSchemas.notFound,
       },
     },

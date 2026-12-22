@@ -7,18 +7,29 @@ export const LOOKBACK_DAYS = 90;
 export const ACTIVITY_SATURATION_K = 3;
 export const ACTIVITY_WEIGHT = 0.6;
 
-// Keep activity server-side. Only finalized reviews that contribute to the
-// trusted rating qualify; a private rating never exposes a date or review row.
-export const feedActivitySql = sql`
-  SELECT r.specialist_id,
-         extract(epoch FROM (now() - r.created_at)) / 86400.0 AS age_days
+// Share the trust criteria, not the ranking window. Only the latest aggregate
+// timestamp leaves the server; individual activity rows stay server-side.
+const trustedReviews = sql`
   FROM reviews r
   JOIN bookings b ON b.id = r.booking_id
-  WHERE r.created_at BETWEEN now() - ${LOOKBACK_DAYS} * interval '24 hours' AND now()
+  WHERE r.created_at <= now()
     AND r.is_finalized AND (r.publish_review OR r.is_private) AND NOT r.is_rating_limited
     AND coalesce(b.visit_trust_weight,
       CASE WHEN b.payment_status = 'refunded' OR b.not_completed_at IS NOT NULL THEN 0 ELSE 1 END) > 0
     AND NOT EXISTS (SELECT 1 FROM review_geodata g WHERE g.review_id = r.id AND g.final_weight = 0)`;
+
+export const feedActivitySql = sql`
+  SELECT r.specialist_id,
+         extract(epoch FROM (now() - r.created_at)) / 86400.0 AS age_days
+  ${trustedReviews}
+    AND r.created_at >= now() - ${LOOKBACK_DAYS} * interval '24 hours'`;
+
+export function latestTrustedSql(id?: number) {
+  return sql`SELECT r.specialist_id, max(r.created_at) AS "lastReviewAt"
+    ${trustedReviews}
+    ${id === undefined ? sql`` : sql`AND r.specialist_id = ${id}`}
+    GROUP BY r.specialist_id`;
+}
 
 type Activity = { specialist_id: number; age_days: number | string };
 type Profile = { id: number; trustedRating: number; trustedReviewsCount: number; validReviewCount: number };

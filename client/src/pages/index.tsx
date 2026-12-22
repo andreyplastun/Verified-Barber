@@ -1,4 +1,5 @@
 import { useSpecialists } from "@/hooks/use-specialists";
+import { lastReviewLabel } from "@/lib/last-review";
 import { LegalFooter } from "@/components/LegalFooter";
 import { Link, useLocation, useRoute } from "wouter";
 import { MapPin, ArrowRight, Filter, ChevronDown, Star, Info, Search, X } from "lucide-react";
@@ -497,12 +498,18 @@ export default function SpecialistList({ initialBarberCity }: { initialBarberCit
                       const tr = (specialist as any).trustedRating || 0;
                       const isNew = trc < 3;
                       const noData = tr === 0;
+                      const label = lastReviewLabel(specialist.lastReviewAt, 'feed');
+                      const reviewDate = label && (
+                        <span className="text-right text-xs font-normal text-muted-foreground/70 max-[440px]:max-w-[120px]">
+                          {label}
+                        </span>
+                      );
                       
                       if (isNew) {
-                        return <span className="text-sm text-muted-foreground" data-testid="text-new-profile">Новый профиль</span>;
+                        return <><span className="text-sm text-muted-foreground" data-testid="text-new-profile">Новый профиль</span>{reviewDate}</>;
                       }
                       if (noData) {
-                        return <span className="text-sm text-muted-foreground" data-testid="text-no-data">Недостаточно данных</span>;
+                        return <><span className="text-sm text-muted-foreground" data-testid="text-no-data">Недостаточно данных</span>{reviewDate}</>;
                       }
                       return (
                         <>
@@ -522,6 +529,7 @@ export default function SpecialistList({ initialBarberCity }: { initialBarberCit
                               return 'отзывов';
                             })()}
                           </span>
+                          {reviewDate}
                           {((specialist as any).validReviewCount || 0) >= 10 ? (
                             <span className="text-xs text-emerald-600" data-testid="badge-rating-formed">Сформированный</span>
                           ) : (

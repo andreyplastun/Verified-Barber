@@ -34,7 +34,7 @@ import { registerClientBookingRoutes } from "./client-booking";
 import { registerSalonBookingLinkRoutes } from "./salon-booking-link";
 import { getAltegioInvalidatedBookingStatus } from "./altegio-attendance-policy";
 import { db } from "./db";
-import { feedActivitySql, rankFeed } from "./feed-ranking";
+import { feedActivitySql, latestTrustedSql, rankFeed } from "./feed-ranking";
 import { installNoIndex, publicProfile } from "./seo";
 import { sql, eq } from "drizzle-orm";
 import { appConfig } from "@shared/schema";
@@ -1170,7 +1170,11 @@ export async function registerRoutes(
     }
     
     const activity = await db.execute<{ specialist_id: number; age_days: string }>(feedActivitySql);
-    res.json(rankFeed(specialists, activity.rows));
+    const latest = await db.execute<{ specialist_id: number; lastReviewAt: Date }>(latestTrustedSql());
+    const dates = new Map(latest.rows.map(row => [row.specialist_id, row.lastReviewAt]));
+    res.json(rankFeed(specialists, activity.rows).map(s => ({
+      ...s, lastReviewAt: dates.get(s.id) ?? null,
+    })));
   });
 
   // Get filter options (unique cities and districts)
@@ -1548,9 +1552,11 @@ export async function registerRoutes(
     const visibleReviews = viewerRole === 'admin' ? reviews : reviews.filter(r => !r.isPrivate);
     const maskedReviews = maskReviewsForViewer(visibleReviews, viewerRole, viewerUserId);
     
+    const latest = await db.execute<{ lastReviewAt: Date }>(latestTrustedSql(id));
     // Use DB values directly - same as list endpoint for consistency
     res.json({ 
       ...specialist, 
+      lastReviewAt: latest.rows[0]?.lastReviewAt ?? null,
       reviews: maskedReviews
     });
   });

@@ -1,4 +1,5 @@
 import {isPublishedReview} from "@shared/review-visibility";
+import { lastReviewLabel } from "@/lib/last-review";
 import { useState, useEffect, useRef } from "react";
 import { claimModalDue, recordClaimModal } from "@/lib/claim-modal";
 import { trackProfileView } from "@/lib/analytics";
@@ -148,6 +149,10 @@ export default function SpecialistProfile() {
   const trustedRating = (specialist as any).trustedRating || 0;
   const trustedReviewsCount = (specialist as any).trustedReviewsCount || 0;
   const reviewCount = specialist.reviewCount;
+  const lastReview = lastReviewLabel(specialist.lastReviewAt, 'profile');
+  const reviewDate = lastReview && (
+    <span className="block sm:inline text-xs font-normal text-muted-foreground/70"> {lastReview}</span>
+  );
   const validReviewCount = (specialist as any).validReviewCount || 0;
 
   const isNewProfile = trustedReviewsCount < 3;
@@ -229,9 +234,9 @@ export default function SpecialistProfile() {
             {/* Right block - Trust (pinned to top) */}
             <div className="flex-shrink-0 flex flex-col items-end text-right">
               {isNewProfile ? (
-                <span className="text-sm text-muted-foreground" data-testid="text-new-profile">Новый профиль</span>
+                <><span className="text-sm text-muted-foreground" data-testid="text-new-profile">Новый профиль</span>{reviewDate}</>
               ) : hasNoData ? (
-                <span className="text-sm text-muted-foreground" data-testid="text-no-data">Недостаточно данных</span>
+                <><span className="text-sm text-muted-foreground" data-testid="text-no-data">Недостаточно данных</span>{reviewDate}</>
               ) : (
                 <>
                   <div className="flex items-center gap-1">
@@ -249,6 +254,7 @@ export default function SpecialistProfile() {
                       if (last >= 2 && last <= 4) return 'отзыва';
                       return 'отзывов';
                     })()}
+                    {reviewDate}
                   </p>
                 </>
               )}

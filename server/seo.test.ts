@@ -8,7 +8,7 @@ import { installSeo, installNoIndex, type SeoSource } from './seo';
 const index = readFileSync('client/index.html', 'utf8');
 const example = {
   id: 1, name: 'Али "А" </script><script>$&', city: 'Алматы', status: 'active', isActive: true,
-  category: 'barber', trustedRating: 4.86, trustedReviewsCount: 12, validReviewCount: 40,
+  category: 'barber', trustedRating: 4.86, trustedReviewsCount: 12, validReviewCount: 40, lastReviewAt: new Date(),
   baseServiceName: 'Стрижка & <бритьё>', baseServicePrice: 5000, modified: '2026-12-01',
   phone: '70000000000', whatsapp: '71111111111', email: 'test@example.org', reviews: [{ comment: 'PRIVATE', rating: 1 }],
 };
@@ -135,6 +135,37 @@ test('city uses feed activity and stable tie break, with cached HTML and minimum
     assert.equal(res.headers.get('x-robots-tag'), 'noindex');
   }
   assert.equal(calls, 1);
+});
+
+test('180-day cutoff affects discovery only, keeps new profiles and applies before city minimum', async t => {
+  const now = Date.UTC(2026, 11, 22);
+  t.mock.method(Date, 'now', () => now);
+  const cutoff = now - 180 * 86400000;
+  const stale = { ...example, id: 10, lastReviewAt: new Date(cutoff - 1) };
+  const fresh = { ...example, id: 11, lastReviewAt: new Date(cutoff) };
+  const empty = { ...example, id: 12, trustedReviewsCount: 0, trustedRating: 0, validReviewCount: 0, lastReviewAt: null };
+  const list = [stale, fresh, empty, { ...fresh, id: 13 },
+    ...[stale, fresh, empty].map(s => ({ ...s, city: 'Астана', id: s.id + 10 }))];
+  const get = await fixture(t, {
+    profiles: async () => list, entries: async () => list, activity: async () => [],
+    profile: async id => list.find(s => s.id === id),
+  });
+  const xml = await (await get('/sitemap.xml')).text();
+  assert.doesNotMatch(xml, /specialist\/(10|20)</);
+  assert.ok(xml.includes('/barbers/almaty'));
+  assert.ok(!xml.includes('/barbers/astana'));
+  const city = await (await get('/barbers/almaty')).text();
+  assert.ok(!city.includes('/specialist/10'));
+  assert.equal(schema(city).numberOfItems, 3);
+  for (const id of [11, 12, 13]) {
+    assert.ok(xml.includes(`/specialist/${id}<`));
+    assert.ok(city.includes(`href="/specialist/${id}"`));
+  }
+  assert.equal((await get('/barbers/astana')).status, 404);
+  const profile = await get('/specialist/10');
+  assert.equal(profile.status, 200);
+  assert.equal(profile.headers.get('x-robots-tag'), null);
+  assert.equal(schema(await profile.text()).url, 'https://rateus.kz/specialist/10');
 });
 
 test('private routes are noindex, nofollow; public routes unaffected', async t => {

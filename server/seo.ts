@@ -3,7 +3,13 @@ import { sql } from 'drizzle-orm';
 import { categoryLabels } from '../shared/schema';
 import { barberCities as cities } from '../shared/barber-cities';
 import { SPECIALIST_CITIES } from './master-access/service';
-import { feedActivitySql, rankFeed } from './feed-ranking';
+import { feedActivitySql, latestTrustedSql, rankFeed } from './feed-ranking';
+
+export const STALE_AFTER_DAYS = 180;
+type ReviewDate = { lastReviewAt: Date | null };
+function searchEligible({ lastReviewAt }: ReviewDate) {
+  return lastReviewAt == null || new Date(lastReviewAt).getTime() >= Date.now() - STALE_AFTER_DAYS * 86400000;
+}
 
 const origin = 'https://rateus.kz';
 const bots = ['*', 'GPTBot', 'OAI-SearchBot', 'ChatGPT-User', 'ClaudeBot', 'Claude-SearchBot',
@@ -28,11 +34,11 @@ type City = typeof cities[number];
 type Listing = { id: number; city: string; category: string; status: string; isActive: boolean };
 type Profile = Listing & { name: string; trustedRating: number; trustedReviewsCount: number; validReviewCount: number };
 type Detail = Profile & { baseServiceName: string | null; baseServicePrice: number | null };
-type Entry = Listing & { modified: string | null };
+type Entry = Listing & ReviewDate & { modified: string | null };
 export type SeoSource = {
   profile(id: number): Promise<Detail | undefined>;
   entries(): Promise<Entry[]>;
-  profiles(): Promise<Profile[]>;
+  profiles(): Promise<(Profile & ReviewDate)[]>;
   activity(): Promise<{ specialist_id: number; age_days: string }[]>;
 };
 export function publicProfile(s: Pick<Listing, 'status' | 'isActive'>) {
@@ -52,15 +58,18 @@ export function seoSource(db: typeof import('./db').db): SeoSource {
       return result.rows[0];
     },
     async entries() {
-      return (await db.execute<Entry>(sql`SELECT ${listing},
+      return (await db.execute<Entry>(sql`SELECT ${listing}, t."lastReviewAt",
         to_char(greatest(s.work_location_updated_at, s.booking_linked_at, r.latest), 'YYYY-MM-DD') AS modified
         FROM specialists s LEFT JOIN (
           SELECT specialist_id, max(created_at) AS latest FROM reviews
           WHERE is_finalized AND publish_review AND NOT is_private GROUP BY specialist_id
-        ) r ON r.specialist_id = s.id WHERE ${visible} ORDER BY s.id`)).rows;
+        ) r ON r.specialist_id = s.id
+        LEFT JOIN (${latestTrustedSql()}) t ON t.specialist_id = s.id
+        WHERE ${visible} ORDER BY s.id`)).rows;
     },
     async profiles() {
-      return (await db.execute<Profile>(sql`SELECT ${profile} FROM specialists s WHERE ${visible}
+      return (await db.execute<Profile & ReviewDate>(sql`SELECT ${profile}, t."lastReviewAt" FROM specialists s
+        LEFT JOIN (${latestTrustedSql()}) t ON t.specialist_id = s.id WHERE ${visible}
         AND s.category = 'barber' AND s.city IN (${sql.join(SPECIALIST_CITIES.map(c => sql`${c}`), sql`, `)})`)).rows;
     },
     async activity() {
@@ -161,10 +170,10 @@ function cached<T>(ttl: number, load: () => Promise<T>) {
 export function installSeo(app: Express, index: string, source: SeoSource) {
   const home = homeHtml(index);
   app.get('/', (_req, res) => res.type('html').send(home));
-  const xml = cached(3600000, async () => sitemap(await source.entries()));
+  const xml = cached(3600000, async () => sitemap((await source.entries()).filter(searchEligible)));
   const pages = cached(600000, async () => {
     const [rows, activity] = await Promise.all([source.profiles(), source.activity()]);
-    const ranked = rankFeed(rows, activity);
+    const ranked = rankFeed(rows.filter(searchEligible), activity);
     const result = new Map<string, string>();
     for (const city of cities) {
       const list = barbers(ranked, city).slice(0, 50);
