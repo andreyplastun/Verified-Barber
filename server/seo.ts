@@ -8,7 +8,7 @@ import { HALF_LIFE_TAU_DAYS, LOOKBACK_DAYS, trustedReviews, latestTrustedSql, ra
 import { CityPrices, type PriceSource, type ReadServices } from './city-prices';
 
 export const STALE_AFTER_DAYS = 180;
-type ReviewDate = { lastReviewAt: Date | null };
+type ReviewDate = { lastReviewAt: Date | string | null };
 function searchEligible({ lastReviewAt }: ReviewDate) {
   return lastReviewAt == null || new Date(lastReviewAt).getTime() >= Date.now() - STALE_AFTER_DAYS * 86400000;
 }
@@ -223,7 +223,23 @@ function cached<T>(ttl: number, load: () => Promise<T>) {
 }
 const HOUR = 60 * 60 * 1000;
 
-function publicCard(s: CityRow): CityCard {
+// Drizzle's raw node-postgres queries return timestamp columns as text,
+// even when the db.execute<T> type parameter declares a Date.
+function normalizeCityRow(row: CityRow) {
+  return {
+    ...row,
+    lastReviewAt: row.lastReviewAt == null ? null : new Date(row.lastReviewAt),
+    activitySum: Number(row.activitySum ?? 0),
+    trustedRating: Number(row.trustedRating ?? 0),
+    trustedReviewsCount: Number(row.trustedReviewsCount ?? 0),
+    validReviewCount: Number(row.validReviewCount ?? 0),
+    reviewCount: Number(row.reviewCount ?? 0),
+    baseServicePrice: row.baseServicePrice == null ? null : Number(row.baseServicePrice),
+  };
+}
+type NormalizedRow = ReturnType<typeof normalizeCityRow>;
+
+function publicCard(s: NormalizedRow): CityCard {
   return {
     id: s.id, name: s.name, city: s.city, category: 'barber', specialty: s.specialty ?? '',
     bio: s.bio ?? '', imageUrl: s.imageUrl ?? '', reviewCount: s.reviewCount ?? 0,
@@ -241,8 +257,8 @@ export function installCityStats(app: Express, source: SeoSource, index?: string
   const prices = new CityPrices();
   type Page = { stats: CitySnapshot; cards: CityCard[]; districts: string[]; html?: string };
   let snapshot: Map<string, Page> | undefined;
-  let listed: CityRow[] = [];
-  function render(rows: CityRow[]) {
+  let listed: NormalizedRow[] = [];
+  function render(rows: NormalizedRow[]) {
     const result = new Map<string, Page>();
     const districts = [...new Set(rows.flatMap(row => row.district ? [row.district] : []))];
     for (const city of cities) {
@@ -269,12 +285,18 @@ export function installCityStats(app: Express, source: SeoSource, index?: string
     }
   }
 
-  // Eager warmup, then one timer per process. Requests never start database work.
+  // Only a cold cache can trigger extra reads. All callers share one attempt.
+  const retryMin = 30_000;
+  let delay = retryMin, lastAttempt = -Infinity;
+  let retry: ReturnType<typeof setTimeout> | undefined;
   let pending: Promise<void> | undefined;
   function refresh() {
     if (pending) return pending;
+    if (!snapshot && Date.now() - lastAttempt < retryMin) return;
+    clearTimeout(retry);
+    lastAttempt = Date.now();
     pending = (async () => {
-      const rows = await source.profiles();
+      const rows = (await source.profiles()).map(normalizeCityRow);
       const ranked = rankCityFeed(rows.filter(s => publicProfile(s) && searchEligible(s)));
       const next = render(ranked);
       const ids = new Set([...next.values()].flatMap(page => page.stats.barberIds));
@@ -284,15 +306,23 @@ export function installCityStats(app: Express, source: SeoSource, index?: string
         priceJobStarted = true;
         void refreshPrices(source.readServices);
       }
-    })().catch(() => {
-      console.warn('[city-snapshot] Refresh failed; retaining previous snapshot');
+    })().catch((failure: unknown) => {
+      // Avoid dumping driver fields (query, params, rows) into the logs.
+      const cause = failure instanceof Error && failure.cause instanceof Error ? failure.cause : failure;
+      const error = cause instanceof Error ? cause.stack ?? cause.message : 'Unknown refresh error';
+      console.error('[city-snapshot] refresh failed', error);
+      if (!snapshot) {
+        retry = setTimeout(refresh, delay);
+        retry.unref();
+        delay = Math.min(delay * 2, 300_000);
+      }
     }).finally(() => { pending = undefined; });
     return pending;
   }
   void refresh();
   setInterval(refresh, HOUR).unref();
   const pages = async () => {
-    if (!snapshot) await pending;
+    if (!snapshot) await refresh();
     if (!snapshot) throw new Error('City snapshot unavailable');
     return snapshot;
   };
@@ -314,7 +344,14 @@ export function installSeo(app: Express, index: string, source: SeoSource) {
   const xml = cached(3600000, async () => sitemap((await source.entries()).filter(searchEligible)));
   const pages = installCityStats(app, source, index);
   const missing = (res: Response) => res.status(404).set('X-Robots-Tag', 'noindex').type('html').send(index);
-  const unavailable = (res: Response) => res.status(503).set('Retry-After', '60').type('text').send('Сервис временно недоступен');
+  const unavailable = (res: Response) => {
+    res.vary('User-Agent').set('Cache-Control', 'no-store');
+    const ua = res.req.get('user-agent')?.toLowerCase() ?? '';
+    const crawler = bots.slice(1).some(bot => ua.includes(bot.toLowerCase())) ||
+      /perplexity-user|google-inspectiontool|googleother|applebot|yandexbot|duckduckbot|baiduspider|facebookexternalhit|twitterbot/i.test(ua);
+    if (!crawler) return res.status(200).type('html').send(index);
+    return res.status(503).set('Retry-After', '60').type('text').send('Сервис временно недоступен');
+  };
   app.get('/robots.txt', (_req, res) => res.type('text/plain').send(robots));
   app.get('/sitemap.xml', async (_req, res) => {
     try { res.type('application/xml').send(await xml()); } catch { unavailable(res); }

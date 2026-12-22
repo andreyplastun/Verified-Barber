@@ -80,9 +80,11 @@ export default function SpecialistList({ initialBarberCity }: { initialBarberCit
   const [search, setSearch] = useState('');
   
   const cityPage = initialBarberCity && cityFilter === initialBarberCity && categoryFilter === 'barber' ? initialBarberCity : undefined;
-  const { data: snapshot, isLoading: loadingCity } = useCitySnapshot(initialBarberCity);
-  const { data: fullFeed, isLoading } = useSpecialists(!cityPage);
-  const specialists = cityPage ? snapshot?.cards : fullFeed;
+  const { data: cityData, isLoading: loadingCity, isError: cityError } = useCitySnapshot(initialBarberCity);
+  const snapshot = !cityError && Array.isArray(cityData?.cards) ? cityData : null;
+  const useFullFeed = !cityPage || (!loadingCity && !snapshot);
+  const { data: fullFeed, isLoading } = useSpecialists(useFullFeed);
+  const specialists = useFullFeed ? fullFeed : snapshot?.cards;
 
   // Fetch filter options
   const { data: fullOptions } = useQuery<{ cities: string[]; districts: string[]; categories: string[] }>({

@@ -6,6 +6,7 @@ export function useCitySnapshot(city?: string) {
   return useQuery<CityFeed | null>({
     queryKey: [`/api/barbers/${slug}/stats?cards=1`],
     enabled: !!slug,
+    retry: false,
     staleTime: 3_600_000,
     refetchInterval: false,
     refetchOnWindowFocus: false,

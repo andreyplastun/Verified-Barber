@@ -31,7 +31,7 @@ async function fixture(t: TestContext, overrides: Partial<SeoSource> = {}) {
   t.after(() => { server.close(); server.closeAllConnections(); });
   const address = server.address();
   assert.ok(address && typeof address !== 'string');
-  return (path: string) => fetch(`http://127.0.0.1:${address.port}${path}`);
+  return (path: string, ua = "Mozilla/5.0") => fetch(`http://127.0.0.1:${address.port}${path}`, { headers: {"User-Agent": ua} });
 }
 function schema(html: string) {
   const match = html.match(/<script type="application\/ld\+json">(.*?)<\/script>/s);
@@ -356,4 +356,72 @@ test('one startup read serves all cities and cards; hourly refresh coalesces and
   await tick();
   assert.equal((await request()).barbersCount, 4);
   assert.equal(reads, 3);
+});
+
+test('raw Drizzle timestamps, numeric strings, nullable fields and unavailable price lists do not break city rendering', async t => {
+  const date = new Date();
+  const list = rows.slice(0, 3).map((r, i) => ({ ...r, district: null, bio: null,
+    lastReviewAt: [date.toISOString(), date, null][i], baseServiceName: null, baseServicePrice: null,
+    trustedRating: i === 2 ? '0' : '4.86', trustedReviewsCount: i === 2 ? '0' : '12',
+    validReviewCount: i === 2 ? '0' : '12', activitySum: '1.25', altegioStaffId: i ? null : 1, altegioCompanyId: 2,
+  }));
+  const get = await fixture(t, { profiles: async () => list as unknown as Awaited<ReturnType<SeoSource['profiles']>>,
+    readServices: async () => { throw new Error('Altegio unavailable'); } });
+  const stats = await (await get('/api/barbers/almaty/stats?cards=1')).json();
+  assert.equal(stats.reviewsTotal, 24);
+  assert.equal(stats.price, null);
+  assert.deepEqual(stats.cards.map((c: {lastReviewAt: string | null}) => c.lastReviewAt), [date.toISOString(), date.toISOString(), null]);
+  assert.match(await (await get('/barbers/almaty','Googlebot')).text(), /Новый профиль, отзывов пока нет/);
+});
+
+test('cold snapshot retries at 30/60/120/240/300 seconds then stops after success', async t => {
+  t.mock.timers.enable({apis:['Date','setTimeout'], now: Date.now()});
+  const log = t.mock.method(console, 'error', () => {});
+  let reads = 0;
+  const get = await fixture(t, { profiles: async () => {
+    if (++reads < 7) throw Object.assign(new Error('pool offline'), { rows: ['PRIVATE'] });
+    return rows;
+  } });
+  for (const seconds of [30,60,120,240,300,300]) {
+    const before = reads;
+    t.mock.timers.tick(seconds * 1000 - 1);
+    assert.equal(reads, before);
+    t.mock.timers.tick(1);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(reads, before + 1);
+  }
+  assert.equal(reads, 7);
+  const msg = log.mock.calls[0].arguments.join(' ');
+  assert.match(msg, /\[city-snapshot\] refresh failed Error: pool offline\n\s+at/);
+  assert.doesNotMatch(msg, /PRIVATE/);
+  t.mock.timers.tick(300_000);
+  assert.equal(reads, 7);
+  t.mock.timers.reset();
+  assert.match(await (await get('/barbers/almaty')).text(), /ItemList/);
+});
+
+test('cold requests are throttled and coalesced; SPA for humans, retry for bots', async t => {
+  let now = Date.now(), reads = 0;
+  t.mock.method(Date, 'now', () => now);
+  t.mock.method(console, 'error', () => {});
+  const offline = async () => { throw new Error('offline'); };
+  const get = await fixture(t, { profiles: async () => ++reads === 1 ? offline() : rows,
+    profile: offline, entries: offline });
+  for (const path of ['/barbers/almaty','/barbers/astana','/barbers/karaganda','/specialist/1','/sitemap.xml']) {
+    const human = await get(path);
+    assert.equal(human.status, 200);
+    assert.equal(await human.text(), index);
+    for (const bot of ['Googlebot/2.1','bingbot','GPTBot','OAI-SearchBot','ClaudeBot','Claude-SearchBot','PerplexityBot']) {
+      const response = await get(path, bot);
+      assert.equal(response.status, 503);
+      assert.equal(response.headers.get('retry-after'), '60');
+    }
+  }
+  assert.equal((await get('/api/barbers/almaty/stats?cards=1')).status, 503);
+  assert.equal(reads, 1);
+  now += 30_000;
+  const [page, stats] = await Promise.all([get('/barbers/almaty'),get('/api/barbers/almaty/stats')]);
+  assert.equal(reads, 2);
+  assert.match(await page.text(), /ItemList/);
+  assert.equal((await stats.json()).barbersCount, 3);
 });
