@@ -1,6 +1,6 @@
 import { wakeQueue } from "./queue-wake";
 import { manualPresenceReviewAllowed } from "./manual-presence-policy";
-import { specialists, bookings, altegioClientHistory, reviews, users, specialistPhotos, magicLinks, analyticsEvents, claimRequests, waMessages, waOptOuts, specialistReminders, reviewGeodata, ratingTheme, type Specialist, type Booking, type Review, type User, type SpecialistPhoto, type MagicLink, type ClaimRequest, type WaMessage, type WaOptOut, type CreateBookingRequest, type CreateReviewRequest, type CreateSpecialistRequest, type RatingTheme, type InsertRatingTheme } from "@shared/schema";
+import { whatsappEnquiries, assistbotConnectionRequests, tipsEvents, specialistLocations, specialistVisitConfirmationDecisions, specialists, bookings, altegioClientHistory, reviews, users, specialistPhotos, magicLinks, analyticsEvents, claimRequests, waMessages, waOptOuts, specialistReminders, reviewGeodata, ratingTheme, type Specialist, type Booking, type Review, type User, type SpecialistPhoto, type MagicLink, type ClaimRequest, type WaMessage, type WaOptOut, type CreateBookingRequest, type CreateReviewRequest, type CreateSpecialistRequest, type RatingTheme, type InsertRatingTheme } from "@shared/schema";
 import crypto from "crypto";
 import { db } from "./db";
 import { eq, desc, and, lt, gte, asc, sql, or, inArray } from "drizzle-orm";
@@ -612,30 +612,33 @@ export class DatabaseStorage implements IStorage {
   }
 
   async deleteSpecialist(id: number): Promise<void> {
-    // Delete related records first (cascade manually)
-    // Order matters due to foreign key constraints!
-    // 1. Delete magic links for bookings of this specialist
-    const specialistBookings = await db.select({ id: bookings.id }).from(bookings).where(eq(bookings.specialistId, id));
-    for (const booking of specialistBookings) {
-      await db.delete(magicLinks).where(eq(magicLinks.bookingId, booking.id));
-    }
-    // 2. Delete reviews FIRST (they reference bookings via booking_id foreign key)
-    await db.delete(reviews).where(eq(reviews.specialistId, id));
-    // 3. Delete bookings AFTER reviews
-    await db.delete(bookings).where(eq(bookings.specialistId, id));
-    // 4. Delete photos
-    await db.delete(specialistPhotos).where(eq(specialistPhotos.specialistId, id));
-    // 5. NULL out cross-references from other tables (FK constraints in prod)
-    //    - users.specialist_id (users_specialist_id_fkey in Railway/Supabase)
-    //    - specialists.referred_by_specialist_id (self-reference)
-    await db.execute(sql`UPDATE users SET specialist_id = NULL WHERE specialist_id = ${id}`);
-    await db.execute(sql`UPDATE specialists SET referred_by_specialist_id = NULL WHERE referred_by_specialist_id = ${id}`);
-    // 6. Best-effort cleanup of optional tables that may reference specialist
-    await db.execute(sql`DELETE FROM wa_messages WHERE specialist_id = ${id}`).catch(() => {});
-    await db.execute(sql`DELETE FROM legal_consents WHERE specialist_id = ${id}`).catch(() => {});
-    await db.execute(sql`DELETE FROM analytics_events WHERE specialist_id = ${id}`).catch(() => {});
-    // 7. Finally delete specialist
-    await db.delete(specialists).where(eq(specialists.id, id));
+    await db.transaction(async tx => {
+      // Serialize deletion with new FK references. Never leave a partially deleted profile.
+      const [target] = await tx.select({ id: specialists.id }).from(specialists)
+        .where(eq(specialists.id, id)).for("update");
+      if (!target) return;
+
+      // Include unlinked enquiries as well as those that already created a booking.
+      await tx.delete(whatsappEnquiries).where(eq(whatsappEnquiries.specialistId, id));
+      await tx.delete(assistbotConnectionRequests).where(eq(assistbotConnectionRequests.specialistId, id));
+      await tx.delete(specialistReminders).where(eq(specialistReminders.specialistId, id));
+      await tx.delete(specialistVisitConfirmationDecisions).where(eq(specialistVisitConfirmationDecisions.specialistId, id));
+      await tx.delete(waMessages).where(eq(waMessages.specialistId, id));
+      await tx.delete(analyticsEvents).where(eq(analyticsEvents.specialistId, id));
+      await tx.delete(magicLinks).where(eq(magicLinks.specialistId, id));
+      await tx.delete(tipsEvents).where(eq(tipsEvents.specialistId, id));
+      await tx.delete(reviewGeodata).where(inArray(reviewGeodata.reviewId,
+        tx.select({ id: reviews.id }).from(reviews).where(eq(reviews.specialistId, id))));
+      await tx.delete(reviews).where(eq(reviews.specialistId, id));
+      await tx.delete(bookings).where(eq(bookings.specialistId, id));
+      await tx.delete(specialistPhotos).where(eq(specialistPhotos.specialistId, id));
+      await tx.delete(specialistLocations).where(eq(specialistLocations.specialistId, id));
+
+      // Accounts and other specialists survive; only detach their links.
+      await tx.update(users).set({ specialistId: null }).where(eq(users.specialistId, id));
+      await tx.update(specialists).set({ referredBySpecialistId: null }).where(eq(specialists.referredBySpecialistId, id));
+      await tx.delete(specialists).where(eq(specialists.id, id));
+    });
   }
 
   async updateSpecialistRating(id: number): Promise<void> {

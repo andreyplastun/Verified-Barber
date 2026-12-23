@@ -1482,7 +1482,7 @@ export async function registerRoutes(
       res.json({ success: true });
     } catch (err: any) {
       console.error("[ADMIN] Delete error:", err);
-      res.status(500).json({ message: err.message });
+      res.status(500).json({ message: "Не удалось удалить специалиста. Обновите список и повторите попытку." });
     }
   });
 

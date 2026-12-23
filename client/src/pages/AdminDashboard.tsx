@@ -1835,7 +1835,7 @@ export default function AdminDashboard() {
                 className="w-full mt-2"
                 disabled={deleteSpecialistMutation.isPending}
                 onClick={() => {
-                  if (confirm("Удалить специалиста? Это действие нельзя отменить.")) {
+                  if (confirm("Удалить специалиста вместе с визитами, отзывами и обращениями WhatsApp в Rateus? Это действие нельзя отменить.")) {
                     deleteSpecialistMutation.mutate(editingSpecialist.id);
                   }
                 }}
