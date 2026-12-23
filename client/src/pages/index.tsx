@@ -1,3 +1,4 @@
+import { RATING_WINDOW, ratingCaption } from "@shared/rating-window";
 import { useSpecialists } from "@/hooks/use-specialists";
 import { lastReviewLabel } from "@/lib/last-review";
 import { barberCities } from "@shared/barber-cities";
@@ -466,7 +467,7 @@ export default function SpecialistList({ initialBarberCity }: { initialBarberCit
                   </div>
 
                   {/* Block 1 - Identification */}
-                  <div className="flex-1 min-w-0">
+                  <div className={`flex-1 min-w-0 ${specialist.trustedReviewsTotal > RATING_WINDOW ? "[overflow-wrap:anywhere]" : ""}`}>
                     <h3 className="text-base font-semibold text-foreground truncate">
                       {specialist.name}
                     </h3>
@@ -495,8 +496,8 @@ export default function SpecialistList({ initialBarberCity }: { initialBarberCit
                       <div className="flex items-center gap-1 mt-1" onClick={(e) => { e.preventDefault(); e.stopPropagation(); }} onPointerDown={(e) => e.stopPropagation()}>
                         <Popover>
                           <PopoverTrigger asChild>
-                            <span className="inline-flex items-center gap-1 text-xs text-muted-foreground/60 whitespace-nowrap cursor-pointer" data-testid={`text-price-${specialist.id}`}>
-                              {(specialist as any).baseServiceName}{'\u00A0'}—{'\u00A0'}{Number((specialist as any).baseServicePrice).toLocaleString('ru-RU')}{'\u00A0'}₸
+                            <span className={`inline-flex items-center gap-1 text-xs text-muted-foreground/60 cursor-pointer ${specialist.trustedReviewsTotal > RATING_WINDOW ? "max-w-full [overflow-wrap:anywhere]" : "whitespace-nowrap"}`} data-testid={`text-price-${specialist.id}`}>
+                              {(specialist as any).baseServiceName}{specialist.trustedReviewsTotal > RATING_WINDOW ? ' ' : '\u00A0'}—{'\u00A0'}{Number((specialist as any).baseServicePrice).toLocaleString('ru-RU')}{'\u00A0'}₸
                               <Info size={10} className="opacity-60" />
                             </span>
                           </PopoverTrigger>
@@ -529,7 +530,7 @@ export default function SpecialistList({ initialBarberCity }: { initialBarberCit
                             </AnimatedStar>
                             <AnimatedRating value={tr.toFixed(1)} className="text-base font-semibold text-foreground" />
                           </div>
-                          <span className="text-sm text-muted-foreground">
+                          <span className={`text-sm text-muted-foreground text-right ${specialist.trustedReviewsTotal > RATING_WINDOW ? "max-w-[110px] sm:max-w-none" : ""}`}>
                             {specialist.reviewCount} {(() => {
                               const n = specialist.reviewCount % 100;
                               if (n >= 11 && n <= 19) return 'отзывов';
@@ -538,6 +539,9 @@ export default function SpecialistList({ initialBarberCity }: { initialBarberCit
                               if (last >= 2 && last <= 4) return 'отзыва';
                               return 'отзывов';
                             })()}
+                            {specialist.trustedReviewsTotal > RATING_WINDOW && (
+                              <span className="block sm:inline text-xs font-normal text-muted-foreground/70"> {ratingCaption}</span>
+                            )}
                           </span>
                           {((specialist as any).validReviewCount || 0) >= 10 ? (
                             <span className="text-xs text-emerald-600" data-testid="badge-rating-formed">Сформированный</span>

@@ -1,3 +1,4 @@
+import { recomputeRatings, recomputeReviewCounts } from './rating-window';
 import { wakeQueue } from "./queue-wake";
 import { manualPresenceReviewAllowed } from "./manual-presence-policy";
 import { whatsappEnquiries, assistbotConnectionRequests, tipsEvents, specialistLocations, specialistVisitConfirmationDecisions, specialists, bookings, altegioClientHistory, reviews, users, specialistPhotos, magicLinks, analyticsEvents, claimRequests, waMessages, waOptOuts, specialistReminders, reviewGeodata, ratingTheme, type Specialist, type Booking, type Review, type User, type SpecialistPhoto, type MagicLink, type ClaimRequest, type WaMessage, type WaOptOut, type CreateBookingRequest, type CreateReviewRequest, type CreateSpecialistRequest, type RatingTheme, type InsertRatingTheme } from "@shared/schema";
@@ -642,116 +643,13 @@ export class DatabaseStorage implements IStorage {
   }
 
   async updateSpecialistRating(id: number): Promise<void> {
-    const reviewsWithBookings = await db.select({
-      reviewId: reviews.id,
-      rating: reviews.rating,
-      isRatingLimited: reviews.isRatingLimited,
-      bookingId: reviews.bookingId,
-      visitTrustWeight: bookings.visitTrustWeight,
-      paymentStatus: bookings.paymentStatus,
-      notCompletedAt: bookings.notCompletedAt,
-      createdAt: reviews.createdAt,
-    })
-      .from(reviews)
-      .leftJoin(bookings, eq(reviews.bookingId, bookings.id))
-      .where(and(
-        eq(reviews.specialistId, id),
-        eq(reviews.isFinalized, true),
-        // Published reviews AND private ones ("сообщить только сервису"):
-        // private reviews are hidden from all feeds (publishReview=false)
-        // but still count toward the rating — that's their whole point.
-        or(eq(reviews.publishReview, true), eq(reviews.isPrivate, true))
-      ));
-    
-    const totalCount = reviewsWithBookings.length;
-    
-    const validReviews = reviewsWithBookings.filter(r => !r.isRatingLimited);
-    const validCount = validReviews.length;
-
-    const validTotal = validReviews.reduce((acc, r) => acc + r.rating, 0);
-    const averageRating = validCount > 0 ? (validTotal / validCount) : 0;
-
-    const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
-    const notCompletedBookings = await db.select()
-      .from(bookings)
-      .where(and(
-        eq(bookings.specialistId, id),
-        sql`${bookings.notCompletedAt} IS NOT NULL`,
-        sql`${bookings.notCompletedAt} >= ${sevenDaysAgo}`
-      ));
-    const notCompletedCount7d = notCompletedBookings.length;
-
-    let dampingFactor = 1.0;
-    if (notCompletedCount7d >= 5) {
-      dampingFactor = 0.6;
-    } else if (notCompletedCount7d >= 3) {
-      dampingFactor = 0.8;
-    }
-
-    const reviewIds = validReviews.map(r => r.reviewId);
-    let geodataMap = new Map<number, number>();
-    if (reviewIds.length > 0) {
-      const geodataRows = await db.select({
-        reviewId: reviewGeodata.reviewId,
-        finalWeight: reviewGeodata.finalWeight,
-      })
-        .from(reviewGeodata)
-        .where(sql`${reviewGeodata.reviewId} IN (${sql.join(reviewIds.map(id => sql`${id}`), sql`, `)})`);
-      for (const row of geodataRows) {
-        geodataMap.set(row.reviewId, row.finalWeight);
-      }
-    }
-
-    let weightedSum = 0;
-    let weightSum = 0;
-    let trustedReviewsCount = 0;
-
-    for (const r of validReviews) {
-      let visitWeight: number;
-      if (r.visitTrustWeight !== null && r.visitTrustWeight !== undefined) {
-        visitWeight = r.visitTrustWeight;
-      } else if (r.paymentStatus === 'refunded') {
-        visitWeight = 0;
-      } else if (r.notCompletedAt) {
-        visitWeight = 0;
-      } else if (r.paymentStatus === 'paid') {
-        visitWeight = 1.05;
-      } else {
-        visitWeight = 1.0;
-      }
-
-      if (visitWeight === 0) continue;
-
-      const finalWeight = geodataMap.get(r.reviewId) ?? 1.0;
-      if (finalWeight === 0) continue;
-
-      trustedReviewsCount++;
-      const w = visitWeight * dampingFactor * finalWeight;
-      weightedSum += r.rating * w;
-      weightSum += w;
-    }
-
-    let trustedRating = 0;
-    if (weightSum > 0) {
-      const ratingRaw = weightedSum / weightSum;
-      trustedRating = Math.max(1.0, Math.min(5.0, ratingRaw));
-    }
-
-    console.log(`[RATING] specialist=${id} total=${totalCount} valid=${validCount} trusted=${trustedReviewsCount} avg=${averageRating.toFixed(2)} trusted=${trustedRating.toFixed(2)} damping=${dampingFactor} notCompleted7d=${notCompletedCount7d}`);
-
-    await db.update(specialists)
-      .set({ 
-        reviewCount: totalCount,
-        averageRating: averageRating,
-        trustedRating: trustedRating,
-        trustedReviewsCount: trustedReviewsCount,
-        validReviewCount: validCount,
-      })
-      .where(eq(specialists.id, id));
+    await db.transaction(async tx => {
+      await tx.execute(recomputeReviewCounts(id));
+      await tx.execute(recomputeRatings(id));
+    });
   }
 
   async updateSpecialistRatingIncludingPending(id: number): Promise<void> {
-    // Alias for updateSpecialistRating - both now use all reviews
     await this.updateSpecialistRating(id);
   }
 

@@ -1,3 +1,4 @@
+import { RATING_WINDOW, ratingCaption } from "@shared/rating-window";
 import {isPublishedReview} from "@shared/review-visibility";
 import { lastReviewLabel } from "@/lib/last-review";
 import { useState, useEffect, useRef } from "react";
@@ -211,15 +212,15 @@ export default function SpecialistProfile() {
           {/* Two-column layout: Left (identity) + Right (trust) */}
           <div className="flex justify-between items-start gap-4">
             {/* Left block - Identity */}
-            <div className="flex-1 min-w-0">
+            <div className={`flex-1 min-w-0 ${specialist.trustedReviewsTotal > RATING_WINDOW ? "[overflow-wrap:anywhere]" : ""}`}>
               <h1 className="text-lg font-semibold text-foreground">{specialist.name}</h1>
               <p className="mt-1 text-sm text-muted-foreground">{specialist.specialty}</p>
               {specialist.baseServiceName && specialist.baseServicePrice && (
                 <div className="mt-2">
                   <Popover>
                     <PopoverTrigger asChild>
-                      <span className="inline-flex items-center gap-1 text-xs text-muted-foreground/60 whitespace-nowrap cursor-pointer" data-testid="text-base-service-price">
-                        {specialist.baseServiceName}{'\u00A0'}—{'\u00A0'}{Number(specialist.baseServicePrice).toLocaleString('ru-RU')}{'\u00A0'}₸
+                      <span className={`inline-flex items-center gap-1 text-xs text-muted-foreground/60 cursor-pointer ${specialist.trustedReviewsTotal > RATING_WINDOW ? "max-w-full [overflow-wrap:anywhere]" : "whitespace-nowrap"}`} data-testid="text-base-service-price">
+                        {specialist.baseServiceName}{specialist.trustedReviewsTotal > RATING_WINDOW ? ' ' : '\u00A0'}—{'\u00A0'}{Number(specialist.baseServicePrice).toLocaleString('ru-RU')}{'\u00A0'}₸
                         <Info size={10} className="opacity-60" />
                       </span>
                     </PopoverTrigger>
@@ -245,7 +246,7 @@ export default function SpecialistProfile() {
                     </AnimatedStar>
                     <AnimatedRating value={displayRating} className="text-lg font-semibold text-foreground" />
                   </div>
-                  <p className="mt-0.5 text-xs text-muted-foreground">
+                  <p className={`mt-0.5 text-xs text-muted-foreground ${specialist.trustedReviewsTotal > RATING_WINDOW ? "max-w-[154px] sm:max-w-[245px]" : ""}`}>
                     {reviewCount} {(() => {
                       const n = reviewCount % 100;
                       if (n >= 11 && n <= 19) return 'отзывов';
@@ -254,8 +255,14 @@ export default function SpecialistProfile() {
                       if (last >= 2 && last <= 4) return 'отзыва';
                       return 'отзывов';
                     })()}
+                    {specialist.trustedReviewsTotal > RATING_WINDOW && (
+                      <span className="block sm:inline text-xs font-normal text-muted-foreground/70"> {ratingCaption}</span>
+                    )}
                     {reviewDate}
                   </p>
+                  {specialist.trustedReviewsTotal > RATING_WINDOW && (
+                    <span className="text-xs font-normal text-muted-foreground/70">Всего отзывов: {specialist.trustedReviewsTotal}</span>
+                  )}
                 </>
               )}
               <motion.div 

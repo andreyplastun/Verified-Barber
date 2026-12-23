@@ -1,9 +1,9 @@
 ---
-name: Dev DB startup rating recalc
-description: Dev server recalculates all specialist ratings on startup, clobbering manual test values
+name: Rating verification
+description: Isolating rating tests and avoiding false Supabase deltas.
 ---
-The dev server recalculates ratings for ALL specialists on every startup ("[STARTUP] Recalculated ratings for N specialists"), rewriting `valid_review_count`, trusted counts, etc. from review history.
+Verify the database target before startup and set any synthetic rating fixtures after startup in an isolated DB. Do not assume all rating columns are rewritten as in older releases.
 
-**Why:** manual SQL edits to rating columns made for testing are silently reverted by any workflow restart — this looks like "my code change didn't work" when it's just the recalc.
-
-**How to apply:** when testing rating-threshold features, set the test value AFTER the restart and hit the endpoint without restarting in between. Also note `server/db.ts` prefers DB_HOST/DB_* env vars and contains a hardcoded Supabase fallback — verify which DB the running server actually uses before trusting query results.
+For comparisons via Supabase REST, request real-valued ratings and weights as `::float8` before restoring them to local `real` columns.
+**Why:** PostgREST returned only six significant digits for real values. Re-importing those as-is incorrectly made unchanged ratings appear different.
+**How to apply:** Compare stored precision separately from rounding for display, and never treat a dry run as a deployed backfill.

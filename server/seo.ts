@@ -1,3 +1,4 @@
+import { RATING_WINDOW, ratingCaption } from '../shared/rating-window';
 import type { Express, Response } from 'express';
 import { sql } from 'drizzle-orm';
 import { categoryLabels } from '../shared/schema';
@@ -34,7 +35,7 @@ export function installNoIndex(app: Express) {
 
 type City = typeof cities[number];
 type Listing = { id: number; city: string; category: string; status: string; isActive: boolean };
-type Profile = Listing & { name: string; trustedRating: number; trustedReviewsCount: number; validReviewCount: number };
+type Profile = Listing & { name: string; trustedRating: number; trustedReviewsCount: number; trustedReviewsTotal?: number; validReviewCount: number };
 type Detail = Profile & { baseServiceName: string | null; baseServicePrice: number | null };
 type Entry = Listing & ReviewDate & { modified: string | null };
 type CityRow = Detail & ReviewDate & PriceSource & { activitySum: number } &
@@ -53,7 +54,7 @@ export function publicProfile(s: Pick<Listing, 'status' | 'isActive'>) {
 export function seoSource(db: typeof import('./db').db): SeoSource {
   const listing = sql`s.id, s.city, s.category, s.status, s.is_active AS "isActive"`;
   const profile = sql`${listing}, s.name, s.trusted_rating AS "trustedRating",
-    s.trusted_reviews_count AS "trustedReviewsCount", s.valid_review_count AS "validReviewCount"`;
+    s.trusted_reviews_count AS "trustedReviewsCount", s.trusted_reviews_total AS "trustedReviewsTotal", s.valid_review_count AS "validReviewCount"`;
   const visible = sql`s.status = 'active' AND s.is_active`;
   return {
     async profile(id) {
@@ -90,7 +91,7 @@ export function seoSource(db: typeof import('./db').db): SeoSource {
           GROUP BY r.specialist_id
         )
         SELECT s.id, s.city, s.name, s.trusted_rating AS "trustedRating",
-          s.trusted_reviews_count AS "trustedReviewsCount", s.valid_review_count AS "validReviewCount",
+          s.trusted_reviews_count AS "trustedReviewsCount", s.trusted_reviews_total AS "trustedReviewsTotal", s.valid_review_count AS "validReviewCount",
           a.latest AS "lastReviewAt", coalesce(a.weight, 0) AS "activitySum",
           s.altegio_company_id AS "altegioCompanyId", s.altegio_staff_id AS "altegioStaffId",
           s.base_service_name AS "baseServiceName", s.base_service_price AS "baseServicePrice",
@@ -148,6 +149,9 @@ function head(title: string, description: string, path: string, schema: object) 
 }
 function rating(s: Profile) {
   if (s.trustedReviewsCount === 0) return 'Новый профиль, отзывов пока нет.';
+  if (s.trustedReviewsTotal && s.trustedReviewsTotal > RATING_WINDOW) {
+    return `Рейтинг: ${s.trustedRating.toFixed(1)} из 5 ${ratingCaption}. Проверенных отзывов всего: ${s.trustedReviewsTotal}.`;
+  }
   return `Рейтинг: ${s.trustedRating.toFixed(1)} из 5. Проверенных отзывов: ${s.trustedReviewsCount}.`;
 }
 export function profileHtml(index: string, s: Detail) {
@@ -175,11 +179,11 @@ function spaHtml(index: string, meta: string, body: string) {
     .replace('<div id="root"></div>', () => `<div id="root">${body}</div>`);
 }
 
-export function cityStats(list: (PriceSource & { trustedReviewsCount: number })[], cache = new CityPrices()): CityStats {
+export function cityStats(list: (PriceSource & { trustedReviewsCount: number; trustedReviewsTotal?: number })[], cache = new CityPrices()): CityStats {
   const prices: number[] = [];
   let reviewsTotal = 0;
   for (const s of list) {
-    reviewsTotal += s.trustedReviewsCount;
+    reviewsTotal += s.trustedReviewsTotal ?? s.trustedReviewsCount;
     const price = cache.get(s);
     if (price !== null) prices.push(price);
   }
@@ -231,6 +235,7 @@ function normalizeCityRow(row: CityRow) {
     lastReviewAt: row.lastReviewAt == null ? null : new Date(row.lastReviewAt),
     activitySum: Number(row.activitySum ?? 0),
     trustedRating: Number(row.trustedRating ?? 0),
+    trustedReviewsTotal: Number(row.trustedReviewsTotal ?? row.trustedReviewsCount ?? 0),
     trustedReviewsCount: Number(row.trustedReviewsCount ?? 0),
     validReviewCount: Number(row.validReviewCount ?? 0),
     reviewCount: Number(row.reviewCount ?? 0),
@@ -243,7 +248,7 @@ function publicCard(s: NormalizedRow): CityCard {
   return {
     id: s.id, name: s.name, city: s.city, category: 'barber', specialty: s.specialty ?? '',
     bio: s.bio ?? '', imageUrl: s.imageUrl ?? '', reviewCount: s.reviewCount ?? 0,
-    trustedRating: s.trustedRating, trustedReviewsCount: s.trustedReviewsCount,
+    trustedRating: s.trustedRating, trustedReviewsCount: s.trustedReviewsCount, trustedReviewsTotal: s.trustedReviewsTotal,
     validReviewCount: s.validReviewCount, lastReviewAt: s.lastReviewAt?.toISOString() ?? null,
     subcategory: s.subcategory ?? null, district: s.district ?? null,
     workLat: s.workLat ?? null, workLng: s.workLng ?? null,

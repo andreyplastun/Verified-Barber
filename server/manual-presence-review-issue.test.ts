@@ -1,3 +1,5 @@
+import { PgDialect } from "drizzle-orm/pg-core";
+import { recomputeRatings } from "./rating-window";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
@@ -142,12 +144,14 @@ test("deployment migration is additive/idempotent and session capabilities are s
 test("production rating aggregate consumes persisted presence trust (source wiring contract)", () => {
   const source = readFileSync(new URL("./storage.ts", import.meta.url), "utf8");
   const aggregate = source.slice(source.indexOf("async updateSpecialistRating(id:"), source.indexOf("async updateSpecialistRatingIncludingPending"));
-  assert.match(aggregate, /visitTrustWeight: bookings\.visitTrustWeight/);
-  assert.match(aggregate, /visitWeight = r\.visitTrustWeight/);
-  assert.match(aggregate, /const w = visitWeight \* dampingFactor \* finalWeight/);
-  assert.match(aggregate, /weightedSum \+= r\.rating \* w/);
-  assert.match(aggregate, /weightedSum \/ weightSum/);
-  assert.match(aggregate, /or\(eq\(reviews\.publishReview, true\), eq\(reviews\.isPrivate, true\)\)/);
+  assert.match(aggregate, /tx\.execute\(recomputeRatings\(id\)\)/);
+  const query = new PgDialect().sqlToQuery(recomputeRatings(42));
+  assert.match(query.sql, /coalesce\(b\.visit_trust_weight::float8/);
+  assert.match(query.sql, /e\.visit_weight \* coalesce\(g\.final_weight/);
+  assert.match(query.sql, /sum\(rating\*w\)\/nullif\(sum\(w\),0\)/);
+  assert.match(query.sql, /r\.publish_review OR r\.is_private/);
+  assert.match(query.sql, /AND r\.specialist_id = \$1/);
+  assert.equal(query.params[0],42);
   const store = readFileSync(new URL("./manual-presence-store.ts", import.meta.url), "utf8");
   assert.match(store, /visit_trust_weight=\$2/);
 });

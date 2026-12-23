@@ -80,6 +80,7 @@ export const specialists = pgTable("specialists", {
   reviewCount: integer("review_count").default(0).notNull(),
   averageRating: real("average_rating").default(0).notNull(),
   trustedRating: real("trusted_rating").default(0).notNull(),
+  trustedReviewsTotal: integer("trusted_reviews_total").default(0).notNull(),
   trustedReviewsCount: integer("trusted_reviews_count").default(0).notNull(),
   validReviewCount: integer("valid_review_count").default(0).notNull(),
   // If false, specialist is hidden from clients
@@ -410,6 +411,7 @@ export const insertSpecialistSchema = createInsertSchema(specialists).omit({
   validReviewCount: true,
   trustedRating: true,
   trustedReviewsCount: true,
+  trustedReviewsTotal: true,
   firstReviewCelebrated: true,
   ratingFormedCelebrated: true,
   celebrationSeenReviewCount: true,

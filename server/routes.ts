@@ -1,3 +1,4 @@
+import { recomputeRatings, recomputeReviewCounts } from './rating-window';
 import {maskReviewsForViewer} from "./review-response";
 import { registerLandingCards } from "./landing-cards";
 import { wakeQueue } from "./queue-wake";
@@ -2119,12 +2120,12 @@ export async function registerRoutes(
       await storage.checkAndFinalizeReviews();
       
       // Then recalculate ratings for all specialists
-      const specialists = await storage.getSpecialists();
-      for (const specialist of specialists) {
-        await storage.updateSpecialistRating(specialist.id);
-      }
-      
-      res.json({ success: true, message: `Recalculated ratings for ${specialists.length} specialists` });
+      const count = await db.transaction(async tx => {
+        const result = await tx.execute(recomputeReviewCounts());
+        await tx.execute(recomputeRatings());
+        return result.rowCount;
+      });
+      res.json({ success: true, message: `Recalculated ratings for ${count} specialists` });
     } catch (err: any) {
       console.error("Error recalculating ratings:", err);
       res.status(500).json({ message: err.message });
@@ -4857,14 +4858,8 @@ ${magicLink}`;
             onCompleted: (bookingId) => tryCreateMagicLinkForCompletedVisit(bookingId, 'altegio_sync_startup'),
           });
           console.log(`[STARTUP] Appointments sync: ${syncResult.imported} imported, ${syncResult.updated} updated, ${syncResult.skipped} skipped`);
-          console.log("[STARTUP] Recalculating all specialist ratings...");
-          const allSpecialists = await storage.getSpecialists();
-          for (const specialist of allSpecialists) {
-            await storage.updateSpecialistRating(specialist.id);
-          }
-          console.log(`[STARTUP] Recalculated ratings for ${allSpecialists.length} specialists`);
         } catch (err) {
-          console.error("[STARTUP] Failed to sync/recalculate:", err);
+          console.error("[STARTUP] Failed to sync:", err);
         }
       }, 5000);
     } else {
@@ -4880,12 +4875,6 @@ ${magicLink}`;
         });
       }).then(async result => {
         console.log(`[STARTUP] Appointments sync: ${result.imported} imported, ${result.updated} updated, ${result.skipped} skipped`);
-        console.log("[STARTUP] Recalculating all specialist ratings...");
-        const allSpecialists = await storage.getSpecialists();
-        for (const specialist of allSpecialists) {
-          await storage.updateSpecialistRating(specialist.id);
-        }
-        console.log(`[STARTUP] Recalculated ratings for ${allSpecialists.length} specialists`);
       }).catch(err => {
         console.error("[STARTUP] Failed to auto-map/sync:", err);
       });

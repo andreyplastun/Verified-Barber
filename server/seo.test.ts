@@ -425,3 +425,19 @@ test('cold requests are throttled and coalesced; SPA for humans, retry for bots'
   assert.match(await page.text(), /ItemList/);
   assert.equal((await stats.json()).barbersCount, 3);
 });
+
+test('city totals use lifetime trust, captions only above 50 and JSON-LD uses window size', async t => {
+  const list = [75, 50, 12].map((n,i) => ({ ...example, id:i+1, trustedReviewsCount:Math.min(n,50), trustedReviewsTotal:n }));
+  const get = await fixture(t, { profiles: async () => list, profile: async id => list[id-1] });
+  const stats = await (await get('/api/barbers/almaty/stats?cards=1')).json();
+  assert.equal(stats.reviewsTotal,137);
+  assert.equal(stats.cards.find((s: {id:number}) => s.id === 1).trustedReviewsTotal,75);
+  const city = await (await get('/barbers/almaty')).text();
+  const profile = await (await get('/specialist/1')).text();
+  for (const html of [city,profile]) {
+    assert.ok(html.includes('Рейтинг: 4.9 из 5 по последним 50 отзывам. Проверенных отзывов всего: 75.'));
+  }
+  assert.match(city,/всего 137 проверенных отзывов/);
+  assert.deepEqual(schema(profile).aggregateRating, {'@type':'AggregateRating',ratingValue:4.9,reviewCount:50});
+  for (const id of [2,3]) assert.doesNotMatch(await (await get(`/specialist/${id}`)).text(),/по последним/);
+});
