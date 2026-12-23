@@ -7,7 +7,7 @@ import { serveStatic } from "./static";
 import { createServer } from "http";
 import { storage } from "./storage";
 import { db, pool } from "./db";
-import { recomputeRatings } from "./rating-window";
+import { runRatingWindowMigration } from "./rating-window";
 import { withDbSource } from "./db-egress";
 import { nextAltegioSyncAt } from "./altegio-sync-schedule";
 import { startWaWorkerLoop, getWaSettings } from "./whatsapp";
@@ -926,9 +926,7 @@ app.use((req, res, next) => {
   }
 
   // Before routes and the first city snapshot. Only changed rows are written.
-  await pool.query(`ALTER TABLE specialists ADD COLUMN IF NOT EXISTS trusted_reviews_total integer NOT NULL DEFAULT 0`);
-  const { rows: deltas } = await db.execute(recomputeRatings());
-  console.log('[rating-window]', { changed: deltas[0]?.changed_count ?? 0, largest: deltas });
+  await runRatingWindowMigration(db, `ALTER TABLE specialists ADD COLUMN IF NOT EXISTS trusted_reviews_total integer NOT NULL DEFAULT 0`);
 
   await prepareMasterAccess(pool, process.env.NODE_ENV === "production");
   await registerRoutes(httpServer, app);

@@ -1,6 +1,32 @@
 import { sql } from 'drizzle-orm';
+import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { RATING_WINDOW } from '../shared/rating-window';
 import { trustedReviews } from './feed-ranking';
+
+// Only disable the lifetime counter if the startup DDL failed. Review events
+// can still update the rating and window count on the older schema.
+let hasLifetimeColumn = true;
+
+export async function runRatingWindowMigration(db: NodePgDatabase<any>, ddl: string, log: Pick<Console, 'log' | 'error'> = console) {
+  hasLifetimeColumn = false;
+  try {
+    // Commit DDL separately: release its exclusive lock before the backfill,
+    // and keep the column even if the slower recompute times out.
+    await db.transaction(async tx => {
+      await tx.execute(sql`SET LOCAL lock_timeout = '1500ms'`);
+      await tx.execute(sql`SET LOCAL statement_timeout = '30s'`);
+      await tx.execute(sql.raw(ddl));
+    });
+    hasLifetimeColumn = true;
+    const { rows: deltas } = await db.transaction(async tx => {
+      await tx.execute(sql`SET LOCAL statement_timeout = '30s'`);
+      return tx.execute(recomputeRatings());
+    });
+    log.log('[rating-window]', { changed: deltas[0]?.changed_count ?? 0, largest: deltas });
+  } catch (error) {
+    log.error('[rating-window] startup recompute failed', error instanceof Error ? error.stack ?? error.message : error);
+  }
+}
 
 // The old seven-day damping factor was identical for every weight of a
 // specialist, so it cancels between the numerator and denominator.
@@ -27,8 +53,9 @@ export function recomputeRatings(id?: number) {
       coalesce(n,0) AS n, coalesce(total,0) AS total
     FROM specialists s LEFT JOIN scores ON scores.specialist_id = s.id ${forSpecialist}
   ), changed AS (
-    UPDATE specialists s SET trusted_rating = v.score, trusted_reviews_count = v.n, trusted_reviews_total = v.total
-    FROM next v WHERE s.id = v.id AND (s.trusted_rating, s.trusted_reviews_count, s.trusted_reviews_total)
+    UPDATE specialists s SET trusted_rating = v.score, trusted_reviews_count = v.n
+      ${hasLifetimeColumn ? sql`, trusted_reviews_total = v.total` : sql``}
+    FROM next v WHERE s.id = v.id AND (s.trusted_rating, s.trusted_reviews_count, ${hasLifetimeColumn ? sql`s.trusted_reviews_total` : sql`v.total`})
       IS DISTINCT FROM (v.score, v.n, v.total)
     RETURNING s.id, v.old, s.trusted_rating AS new
   )

@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { drizzle } from "drizzle-orm/node-postgres";
-import { recomputeRatings, recomputeReviewCounts } from './rating-window';
+import { recomputeRatings, recomputeReviewCounts, runRatingWindowMigration } from './rating-window';
 test('trusted window, weights, exclusions, deterministic ties and idempotent batched backfill', async () => {
   const dir = mkdtempSync(join(tmpdir(), "rating-fixture-"));
   const data = join(dir, "data"), sock = join(dir, "socket");
@@ -55,6 +55,27 @@ test('trusted window, weights, exclusions, deterministic ties and idempotent bat
     assert.equal(next[0].trusted_rating,3.08);
     assert.equal(next[0].trusted_reviews_total,59);
     assert.deepEqual(next.slice(1),first.slice(1));
+
+    const errors: string[] = [];
+    const log = { log() {}, error(prefix: string, stack: string) { errors.push(prefix + ' ' + stack); } };
+    const ddl = 'ALTER TABLE specialists ADD COLUMN IF NOT EXISTS trusted_reviews_total integer NOT NULL DEFAULT 0';
+    await pool.query('ALTER TABLE specialists DROP COLUMN trusted_reviews_total');
+    await runRatingWindowMigration(db, 'ALTER TABLE missing_table ADD COLUMN test int', log);
+    assert.equal(errors.length, 1);
+    await pool.query('UPDATE specialists SET trusted_rating = 0 WHERE id=1');
+    await db.execute(recomputeRatings(1));
+    assert.equal((await pool.query('SELECT trusted_rating FROM specialists WHERE id=1')).rows[0].trusted_rating, 3.08);
+
+    // Missing review table fails the recompute after DDL, not startup.
+    await pool.query('ALTER TABLE reviews RENAME TO offline_reviews');
+    await runRatingWindowMigration(db, ddl, log);
+    assert.equal(errors.length, 2);
+    assert.match(errors[1], /^\[rating-window\] startup recompute failed .*\n/s);
+    assert.equal((await read())[0].trusted_reviews_total, 0);
+    await pool.query('ALTER TABLE offline_reviews RENAME TO reviews');
+    await runRatingWindowMigration(db, ddl, log);
+    assert.equal(errors.length, 2);
+    assert.equal((await read())[0].trusted_reviews_total, 59);
   } finally {
     await pool.end();
     execFileSync('pg_ctl',['-D',data,'stop','-m','immediate'],{stdio:'ignore'});
