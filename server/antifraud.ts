@@ -1,3 +1,4 @@
+import { bookingPhoneSql, repeatDays } from "./review-invitation-policy";
 import { db } from "./db";
 import { reviews, users, bookings } from "@shared/schema";
 import { eq, and, gte, sql } from "drizzle-orm";
@@ -164,26 +165,18 @@ export async function calculateNewWeight(specialistId: number, currentPhone: str
 }
 
 export async function calculateRepeatWeight(
-  specialistId: number,
-  customerPhone: string | null
+  specialistId: number, customerPhone: string | null, source: string | null,
+  createdAt: Date,
 ): Promise<number> {
-  if (!customerPhone) return 1.0;
-
-  const norm = normalizePhone(customerPhone);
-  const sixtyDaysAgo = new Date(Date.now() - 180 * 24 * 60 * 60 * 1000); // 180-day phone cooldown (2026-07: raised from 60)
-
-  const existing = await db.select({ id: reviews.id })
-    .from(reviews)
-    .innerJoin(bookings, eq(reviews.bookingId, bookings.id))
-    .where(and(
-      eq(reviews.specialistId, specialistId),
-      sql`COALESCE(${bookings.normalizedPhone}, ${bookings.customerPhone}) = ${norm}`,
-      gte(reviews.createdAt, sixtyDaysAgo),
-      eq(reviews.isFinalized, true)
-    ))
-    .limit(1);
-
-  return existing.length > 0 ? 0 : 1.0;
+  if (!customerPhone) return 1;
+  const digits = normalizePhone(customerPhone).slice(1);
+  const since = new Date(createdAt.getTime() - repeatDays(source) * 86400_000);
+  const result = await db.execute(sql`
+    SELECT 1 FROM reviews r JOIN bookings b ON b.id = r.booking_id
+    WHERE r.specialist_id = ${specialistId} AND r.is_finalized
+      AND r.created_at > ${since} AND ${sql.raw(bookingPhoneSql)} = ${digits}
+    LIMIT 1`);
+  return result.rows.length ? 0 : 1;
 }
 
 export interface AntifraudResult {

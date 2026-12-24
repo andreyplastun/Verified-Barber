@@ -28,7 +28,7 @@ A late review is NOT a fraud signal. Penalizing reviews submitted long after the
 **Why:** timing of the response does not distinguish a fraudster from a real person. Only an extreme horizon ("client already forgot the visit", weeks) could matter — and even that is marginal.
 
 ## IP penalty — REMOVED (kept only as a logged signal)
-**Why:** IPs are shared — salon WiFi puts all clients on one IP, and KZ mobile CGNAT hides thousands of subscribers behind one IP. An IP-burst rule produces heavy false positives. The actual single-person spam hole is already fully closed by `repeat_weight` (1 review per phone per specialist per 60 days → 0). IP adds near-zero marginal protection at high false-positive cost. IP is still stored in `review_geodata.ipAddress` for manual monitoring, but never changes weight.
+**Why:** IPs are shared — salon WiFi puts all clients on one IP, and KZ mobile CGNAT hides thousands of subscribers behind one IP. An IP-burst rule produces heavy false positives. The actual single-person spam hole is already fully closed by the phone-based repeat rule. IP adds near-zero marginal protection at high false-positive cost. IP is still stored in `review_geodata.ipAddress` for manual monitoring, but never changes weight.
 
 ## Geo — BONUS only, never a penalty
 **Why:** legit clients usually review later from home → they are physically *far* from the salon at review time, or deny GPS. So distance-at-review-time cannot be a penalty without punishing honest people. A web app cannot know where someone was during the visit (no background location history like 2GIS/Google have); it only gets a single snapshot at the moment of an in-app action.
@@ -37,3 +37,8 @@ A late review is NOT a fraud signal. Penalizing reviews submitted long after the
 
 ## What still defends against fraud
 `repeat_weight` (phone dedup), `new_weight` (unique clients/7d), `text_weight` (similarity), Altegio visits weight 1.0, visit/payment trust weight. These key off the visit fact, not honest client behavior.
+
+
+**Repeat review policy:** align requests and rating eligibility for each client–specialist pair: 90 days for Altegio, 180 for manual visits.
+**Why:** The owner wants repeat clients to contribute to the most recent 50, rather than spending scarce WhatsApp sends on reviews automatically assigned zero weight.
+**How to apply:** Keep the unanswered-invitation rules separate. Do not give repeat reviews a special ranking boost or bypass other fraud checks.

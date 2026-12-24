@@ -56,11 +56,11 @@ test("issuer preserves all existing invitation suppression and client eligibilit
   }
   assert.equal(reviewAttemptSuppression({
     attemptCount: 1, lastAttemptAt: new Date(now - 91 * 86400_000), lastReviewAt: new Date(now - 89 * 86400_000),
-  }, now), "skip_90d");
+  }, now, "altegio"), "skip_90d");
   assert.deepEqual(reviewClientEligibility(null, 3, now), { eligible: true, reason: "FIRST_VISIT" });
   assert.equal(reviewClientEligibility(new Date(now - 59 * 86400_000), 0, now).eligible, false);
-  assert.equal(reviewClientEligibility(new Date(now - 60 * 86400_000), 2, now).reason, "IGNORED");
-  assert.equal(reviewClientEligibility(new Date(now - 60 * 86400_000), 1, now).eligible, true);
+  assert.equal(reviewClientEligibility(new Date(now - 180 * 86400_000), 2, now).reason, "IGNORED");
+  assert.equal(reviewClientEligibility(new Date(now - 180 * 86400_000), 1, now).eligible, true);
   for (const overrides of [
     { "FROM wa_messages": [{ attempt_count: 1, last_attempt_at: new Date(now) }] },
     { "SELECT created_at FROM reviews": [{ created_at: new Date(now) }] },
@@ -154,4 +154,15 @@ test("production rating aggregate consumes persisted presence trust (source wiri
   assert.equal(query.params[0],42);
   const store = readFileSync(new URL("./manual-presence-store.ts", import.meta.url), "utf8");
   assert.match(store, /visit_trust_weight=\$2/);
+});
+test('reviewed clients: 90 full days for Altegio, 180 for manual, even with no prior WA attempt', () => {
+  const now = Date.now();
+  for (const [source, days] of [['altegio',90], ['specialist_manual',180], [null,180]] as const) {
+    for (const delta of [-1,0,1]) {
+      const lastReviewAt = new Date(now - days * 86400_000 - delta);
+      const stats = { attemptCount: 0, lastAttemptAt: null, lastReviewAt };
+      assert.equal(reviewAttemptSuppression(stats, now, source), delta < 0 ? `skip_${days}d` : null);
+      assert.equal(reviewClientEligibility(lastReviewAt, 0, now, source).eligible, delta >= 0);
+    }
+  }
 });

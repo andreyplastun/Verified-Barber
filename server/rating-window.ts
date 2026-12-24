@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { RATING_WINDOW } from '../shared/rating-window';
+import { restoreRepeatWeights } from './repeat-review-backfill';
 import { trustedReviews } from './feed-ranking';
 
 // Only disable the lifetime counter if the startup DDL failed. Review events
@@ -18,11 +19,22 @@ export async function runRatingWindowMigration(db: NodePgDatabase<any>, ddl: str
       await tx.execute(sql.raw(ddl));
     });
     hasLifetimeColumn = true;
-    const { rows: deltas } = await db.transaction(async tx => {
+    const { deltas, restored } = await db.transaction(async tx => {
       await tx.execute(sql`SET LOCAL statement_timeout = '30s'`);
-      return tx.execute(recomputeRatings());
+      // Claim once across instances; rollback the marker along with any failed repair.
+      const restored = await tx.transaction(async repair => {
+        await repair.execute(sql`SET LOCAL lock_timeout = '1500ms'`);
+        const claim = await repair.execute(sql`INSERT INTO app_config (key,value)
+          VALUES ('altegio_repeat_90_backfill_v1','done') ON CONFLICT (key) DO NOTHING RETURNING key`);
+        return claim.rows.length ? (await repair.execute(restoreRepeatWeights)).rowCount : 0;
+      }).catch(error => {
+        log.error('[rating-window] repeat backfill deferred', error instanceof Error ? error.message : 'unknown error');
+        return 0;
+      });
+      const { rows: deltas } = await tx.execute(recomputeRatings());
+      return { deltas, restored };
     });
-    log.log('[rating-window]', { changed: deltas[0]?.changed_count ?? 0, largest: deltas });
+    log.log('[rating-window]', { restored, changed: deltas[0]?.changed_count ?? 0, largest: deltas });
   } catch (error) {
     log.error('[rating-window] startup recompute failed', error instanceof Error ? error.stack ?? error.message : error);
   }

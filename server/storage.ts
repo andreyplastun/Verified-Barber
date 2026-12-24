@@ -1,3 +1,5 @@
+import { bookingPhoneSql } from "./review-invitation-policy";
+import { normalizePhone as normalizeReviewPhone } from "./phone-normalization";
 import { recomputeRatings, recomputeReviewCounts } from './rating-window';
 import { wakeQueue } from "./queue-wake";
 import { manualPresenceReviewAllowed } from "./manual-presence-policy";
@@ -1149,8 +1151,8 @@ export class DatabaseStorage implements IStorage {
   }
 
   async getClientAttemptStats(phone: string, specialistId: number): Promise<{ attemptCount: number; lastAttemptAt: Date | null; lastReviewAt: Date | null }> {
-    const cleanPhone = phone.replace(/\D/g, "");
-    const plusPhone = phone.startsWith("+") ? phone : `+${phone}`;
+    const plusPhone = normalizeReviewPhone(phone) ?? '';
+    const cleanPhone = plusPhone.slice(1);
 
     const waResult = await db.execute(sql`
       SELECT
@@ -1165,7 +1167,7 @@ export class DatabaseStorage implements IStorage {
       SELECT MAX(r.created_at) as last_review_at
       FROM reviews r
       JOIN bookings b ON b.id = r.booking_id
-      WHERE b.normalized_phone IN (${cleanPhone}, ${plusPhone})
+      WHERE ${sql.raw(bookingPhoneSql)} = ${cleanPhone}
         AND r.specialist_id = ${specialistId}
     `);
 

@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { PresenceError } from "./manual-presence-engine";
-import { reviewAttemptSuppression, reviewClientEligibility } from "./review-invitation-policy";
+import { normalizePhone } from "./phone-normalization";
+import { bookingPhoneSql, reviewAttemptSuppression, reviewClientEligibility } from "./review-invitation-policy";
 
 type Connection = { query(sql: string, values?: any[]): Promise<{ rows: any[] }> };
 type Booking = {
@@ -27,8 +28,8 @@ export async function issueManualPresenceReview(
   const phone = booking.normalized_phone || booking.customer_phone;
   if (!phone && !booking.client_id) throw unavailable();
   if (phone) {
-    const clean = phone.replace(/\D/g, "");
-    const plus = phone.startsWith("+") ? phone : `+${phone}`;
+    const plus = normalizePhone(phone) ?? '';
+    const clean = plus.slice(1);
     const attempts = await client.query(
       `SELECT COUNT(*) FILTER (WHERE message_type='primary' AND status='sent') AS attempt_count,
        MAX(sent_at) FILTER (WHERE message_type='primary' AND status='sent') AS last_attempt_at
@@ -37,7 +38,7 @@ export async function issueManualPresenceReview(
     );
     const reviews = await client.query(
       `SELECT MAX(r.created_at) AS last_review_at FROM reviews r JOIN bookings b ON b.id=r.booking_id
-       WHERE b.normalized_phone IN ($1,$2) AND r.specialist_id=$3`, [clean, plus, booking.specialist_id],
+       WHERE ${bookingPhoneSql}=$1 AND r.specialist_id=$2`, [clean, booking.specialist_id],
     );
     const row = attempts.rows[0];
     if (reviewAttemptSuppression({

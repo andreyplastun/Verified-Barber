@@ -11,7 +11,7 @@ import { masterAccessRoutes, masterLoginPhoneAdminRoutes } from "./master-access
 import { providers as masterProviders } from "./master-access/providers";
 import { landingMetadataSchema } from "../shared/landing-analytics";
 import type { Express, Response } from "express";
-import { reviewAttemptSuppression, reviewClientEligibility } from "./review-invitation-policy";
+import { repeatSuppression, reviewAttemptSuppression, reviewClientEligibility } from "./review-invitation-policy";
 import { recoverManualPresenceReview } from "./manual-presence-review-recovery";
 import { sanitizeManualPresencePayload } from "./manual-presence-privacy";
 import { presenceReviewAccess } from "./manual-presence-review-access";
@@ -168,10 +168,10 @@ async function checkReviewEligibility(
   }
   const lastReview = await storage.getLastReviewByClientForSpecialist(clientId, specialistId);
   if (!lastReview) return reviewClientEligibility(null, 0);
-  const ageEligibility = reviewClientEligibility(new Date(lastReview.createdAt!), 0);
+  const ageEligibility = reviewClientEligibility(new Date(lastReview.createdAt!), 0, Date.now(), booking.bookingSource);
   if (!ageEligibility.eligible) return ageEligibility;
   const ignoredCount = await storage.getIgnoredMagicLinkCount(clientId, specialistId);
-  return reviewClientEligibility(new Date(lastReview.createdAt!), ignoredCount);
+  return reviewClientEligibility(new Date(lastReview.createdAt!), ignoredCount, Date.now(), booking.bookingSource);
 }
 
 async function sendReviewLinkDirect(booking: any, link: string, source: string): Promise<boolean> {
@@ -339,7 +339,7 @@ export async function tryCreateMagicLinkForCompletedVisit(
     }
 
     const lookupPhone = booking.normalizedPhone || booking.customerPhone || null;
-    if (lookupPhone && !specAction) {
+    if (lookupPhone) {
       const stats = await storage.getClientAttemptStats(lookupPhone, booking.specialistId);
       const now = Date.now();
       const daysSinceLastAttempt = stats.lastAttemptAt ? (now - stats.lastAttemptAt.getTime()) / (24 * 60 * 60 * 1000) : null;
@@ -348,7 +348,9 @@ export async function tryCreateMagicLinkForCompletedVisit(
 
       console.log(`[ATTEMPT_CHECK] phone=${lookupPhone} (normalized=${booking.normalizedPhone || 'null'}) specialist=${booking.specialistId} attempts=${stats.attemptCount} lastAttempt=${stats.lastAttemptAt?.toISOString() || 'never'} lastReview=${stats.lastReviewAt?.toISOString() || 'never'} hasReviewAfter=${hasReviewAfterLastAttempt}`);
 
-      const skipReason = reviewAttemptSuppression(stats, now);
+      const skipReason = specAction
+        ? repeatSuppression(stats.lastReviewAt, now, booking.bookingSource)
+        : reviewAttemptSuppression(stats, now, booking.bookingSource);
 
       if (skipReason) {
         console.log(`[ATTEMPT_CHECK] SKIP phone=${lookupPhone} specialist=${booking.specialistId} reason=${skipReason} attempts=${stats.attemptCount} daysSinceAttempt=${daysSinceLastAttempt?.toFixed(1)} daysSinceReview=${daysSinceLastReview?.toFixed(1)}`);
@@ -358,8 +360,6 @@ export async function tryCreateMagicLinkForCompletedVisit(
         } as any);
         return false;
       }
-    } else if (lookupPhone && specAction) {
-      console.log(`[MAGIC_LINK] booking=${bookingId}: bypassing attempt check for specialist action (source=${source})`);
     }
 
     if (hasClientId && !specAction) {
@@ -2728,7 +2728,7 @@ export async function registerRoutes(
       try {
         const { calculateTextWeight, calculateNewWeight, calculateRepeatWeight } = await import("./antifraud");
 
-        repeatWeight = await calculateRepeatWeight(link.specialistId, booking.customerPhone);
+        repeatWeight = await calculateRepeatWeight(link.specialistId, booking.normalizedPhone || booking.customerPhone, booking.bookingSource, review.createdAt ?? new Date());
         if (repeatWeight === 0) {
           console.log(`[WEIGHT] repeat_weight=0 review=${review.id} specialist=${link.specialistId} phone=${booking.customerPhone}`);
         }
