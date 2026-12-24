@@ -1,15 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { lastReviewLabel } from './last-review';
+import { hasStaleReviews } from './last-review';
 
-test('feed shows only dates older than 90 days; profile always shows the Almaty month', () => {
-  const date = '2026-08-31T19:00:00.000Z';
-  const limit = Date.parse(date) + 90 * 86400000;
-  assert.equal(lastReviewLabel(null, 'feed'), null);
-  assert.equal(lastReviewLabel(null, 'profile'), null);
-  assert.equal(lastReviewLabel(date, 'feed', limit - 1), null);
-  assert.equal(lastReviewLabel(date, 'feed', limit), null);
-  assert.equal(lastReviewLabel(date, 'feed', limit + 1), 'Последний отзыв: сент. 2026');
-  assert.equal(lastReviewLabel(date, 'profile', limit - 1), '· последний — сент. 2026');
-  assert.equal(lastReviewLabel('2026-03-02', 'profile'), '· последний — март 2026');
+test('only show the stale status after 180 full days without a trusted review', () => {
+  const date = '2026-06-01T00:00:00Z';
+  const limit = Date.parse(date) + 180 * 86400000;
+  assert.equal(hasStaleReviews(null, limit), false);
+  assert.equal(hasStaleReviews('invalid', limit), false);
+  assert.equal(hasStaleReviews(date, limit - 1), false);
+  assert.equal(hasStaleReviews(date, limit), false);
+  assert.equal(hasStaleReviews(date, limit + 1), true);
+  assert.equal(hasStaleReviews(new Date(limit).toISOString(), limit + 1), false);
 });

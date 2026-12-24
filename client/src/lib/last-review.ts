@@ -1,15 +1,11 @@
-const months = ['янв.', 'февр.', 'март', 'апр.', 'май', 'июнь', 'июль', 'авг.', 'сент.', 'окт.', 'нояб.', 'дек.'];
-const calendar = new Intl.DateTimeFormat('en-US', {
-  timeZone: 'Asia/Almaty', month: 'numeric', year: 'numeric',
-});
+const STALE_AFTER_MS = 180 * 86400000;
 
-export function lastReviewLabel(value: string | null, view: 'feed' | 'profile', now = Date.now()) {
-  if (!value) return null;
-  const date = Date.parse(value);
-  if (!Number.isFinite(date) || (view === 'feed' && now - date <= 90 * 86400000)) return null;
-  const parts = calendar.formatToParts(date);
-  const month = Number(parts.find(p => p.type === 'month')?.value);
-  const year = parts.find(p => p.type === 'year')?.value;
-  const prefix = view === 'feed' ? 'Последний отзыв:' : '· последний —';
-  return `${prefix} ${months[month - 1]} ${year}`;
+export const staleReviewStatus = {
+  label: 'Давно нет новых отзывов',
+  tooltip: 'Последний проверенный отзыв оставлен более полугода назад. Рейтинг может не отражать текущее качество услуг.',
+  formed: false,
+};
+
+export function hasStaleReviews(value: string | null, now = Date.now()) {
+  return !!value && now - Date.parse(value) > STALE_AFTER_MS;
 }

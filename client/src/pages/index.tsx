@@ -1,6 +1,5 @@
-import { RATING_WINDOW, ratingCaption } from "@shared/rating-window";
 import { useSpecialists } from "@/hooks/use-specialists";
-import { lastReviewLabel } from "@/lib/last-review";
+import { hasStaleReviews, staleReviewStatus } from "@/lib/last-review";
 import { barberCities } from "@shared/barber-cities";
 import { CityStatsStrip, useCitySnapshot } from "@/components/CityStatsStrip";
 import { LegalFooter } from "@/components/LegalFooter";
@@ -422,7 +421,7 @@ export default function SpecialistList({ initialBarberCity }: { initialBarberCit
           </Link>
         )}
         {filteredAndSortedSpecialists.flatMap((specialist, index) => {
-          const reviewDate = lastReviewLabel(specialist.lastReviewAt, 'feed');
+          const stale = hasStaleReviews(specialist.lastReviewAt);
           const isGeo = geoStatus === 'active' && !!userCoords;
           const dist = isGeo ? specDistance(specialist as any, userCoords!) : null;
           const hasDist = dist != null && isFinite(dist);
@@ -467,7 +466,7 @@ export default function SpecialistList({ initialBarberCity }: { initialBarberCit
                   </div>
 
                   {/* Block 1 - Identification */}
-                  <div className={`flex-1 min-w-0 ${specialist.trustedReviewsTotal > RATING_WINDOW ? "[overflow-wrap:anywhere]" : ""}`}>
+                  <div className="flex-1 min-w-0 [overflow-wrap:anywhere]">
                     <h3 className="text-base font-semibold text-foreground truncate">
                       {specialist.name}
                     </h3>
@@ -496,8 +495,8 @@ export default function SpecialistList({ initialBarberCity }: { initialBarberCit
                       <div className="flex items-center gap-1 mt-1" onClick={(e) => { e.preventDefault(); e.stopPropagation(); }} onPointerDown={(e) => e.stopPropagation()}>
                         <Popover>
                           <PopoverTrigger asChild>
-                            <span className={`inline-flex items-center gap-1 text-xs text-muted-foreground/60 cursor-pointer ${specialist.trustedReviewsTotal > RATING_WINDOW ? "max-w-full [overflow-wrap:anywhere]" : "whitespace-nowrap"}`} data-testid={`text-price-${specialist.id}`}>
-                              {(specialist as any).baseServiceName}{specialist.trustedReviewsTotal > RATING_WINDOW ? ' ' : '\u00A0'}—{'\u00A0'}{Number((specialist as any).baseServicePrice).toLocaleString('ru-RU')}{'\u00A0'}₸
+                            <span className="inline-flex max-w-full items-center gap-1 text-xs text-muted-foreground/60 cursor-pointer" data-testid={`text-price-${specialist.id}`}>
+                              {(specialist as any).baseServiceName}{' '}—{'\u00A0'}{Number((specialist as any).baseServicePrice).toLocaleString('ru-RU')}{'\u00A0'}₸
                               <Info size={10} className="opacity-60" />
                             </span>
                           </PopoverTrigger>
@@ -530,7 +529,7 @@ export default function SpecialistList({ initialBarberCity }: { initialBarberCit
                             </AnimatedStar>
                             <AnimatedRating value={tr.toFixed(1)} className="text-base font-semibold text-foreground" />
                           </div>
-                          <span className={`text-sm text-muted-foreground text-right ${specialist.trustedReviewsTotal > RATING_WINDOW ? "max-w-[110px] sm:max-w-none" : ""}`}>
+                          <span className="text-sm text-muted-foreground text-right">
                             {specialist.reviewCount} {(() => {
                               const n = specialist.reviewCount % 100;
                               if (n >= 11 && n <= 19) return 'отзывов';
@@ -539,23 +538,20 @@ export default function SpecialistList({ initialBarberCity }: { initialBarberCit
                               if (last >= 2 && last <= 4) return 'отзыва';
                               return 'отзывов';
                             })()}
-                            {specialist.trustedReviewsTotal > RATING_WINDOW && (
-                              <span className="block sm:inline text-xs font-normal text-muted-foreground/70"> {ratingCaption}</span>
-                            )}
                           </span>
-                          {((specialist as any).validReviewCount || 0) >= 10 ? (
+                          {!stale && ((specialist as any).validReviewCount || 0) >= 10 ? (
                             <span className="text-xs text-emerald-600" data-testid="badge-rating-formed">Сформированный</span>
                           ) : (
                             <div onClick={(e) => { e.preventDefault(); e.stopPropagation(); }} onPointerDown={(e) => e.stopPropagation()}>
                               <Popover>
                                 <PopoverTrigger asChild>
-                                  <span className="inline-flex items-center gap-0.5 text-xs text-muted-foreground/60 cursor-pointer" data-testid="badge-rating-forming">
-                                    Формируется
-                                    <Info size={10} className="opacity-60" />
-                                  </span>
+                                  <button type="button" className="inline-flex max-w-[112px] sm:max-w-none items-center gap-1 text-right text-xs font-normal text-muted-foreground" data-testid={stale ? "badge-rating-stale" : "badge-rating-forming"}>
+                                    {stale ? staleReviewStatus.label : "Формируется"}
+                                    <Info size={12} className="shrink-0 opacity-70" />
+                                  </button>
                                 </PopoverTrigger>
                                 <PopoverContent side="bottom" className="max-w-[200px] text-sm p-3 text-center">
-                                  <p className="text-xs">С увеличением количества отзывов рейтинг станет точнее</p>
+                                  <p className="text-xs">{stale ? staleReviewStatus.tooltip : "С увеличением количества отзывов рейтинг станет точнее"}</p>
                                 </PopoverContent>
                               </Popover>
                             </div>
@@ -585,11 +581,6 @@ export default function SpecialistList({ initialBarberCity }: { initialBarberCit
               </div>
             </Link>
             <BookingButton specialist={specialist as any} variant="feed" />
-            {reviewDate && (
-              <p className="mt-2 w-full whitespace-nowrap text-left text-xs font-normal text-muted-foreground/70">
-                {reviewDate}
-              </p>
-            )}
             </div>
           </motion.div>,
           ];

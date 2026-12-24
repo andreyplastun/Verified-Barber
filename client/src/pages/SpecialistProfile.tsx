@@ -1,6 +1,5 @@
-import { RATING_WINDOW, ratingCaption } from "@shared/rating-window";
 import {isPublishedReview} from "@shared/review-visibility";
-import { lastReviewLabel } from "@/lib/last-review";
+import { hasStaleReviews, staleReviewStatus } from "@/lib/last-review";
 import { useState, useEffect, useRef } from "react";
 import { claimModalDue, recordClaimModal } from "@/lib/claim-modal";
 import { trackProfileView } from "@/lib/analytics";
@@ -150,10 +149,6 @@ export default function SpecialistProfile() {
   const trustedRating = (specialist as any).trustedRating || 0;
   const trustedReviewsCount = (specialist as any).trustedReviewsCount || 0;
   const reviewCount = specialist.reviewCount;
-  const lastReview = lastReviewLabel(specialist.lastReviewAt, 'profile');
-  const reviewDate = lastReview && (
-    <span className="block sm:inline text-xs font-normal text-muted-foreground/70"> {lastReview}</span>
-  );
   const validReviewCount = (specialist as any).validReviewCount || 0;
 
   const isNewProfile = trustedReviewsCount < 3;
@@ -165,6 +160,7 @@ export default function SpecialistProfile() {
       label: "Новый профиль",
       tooltip: "Рейтинг появится после 3 подтверждённых визитов"
     };
+    if (hasStaleReviews(specialist.lastReviewAt)) return staleReviewStatus;
     if (validReviewCount >= 10) return { 
       label: "Сформированный рейтинг", 
       tooltip: "Рейтинг основан на достаточном количестве подтверждённых визитов",
@@ -212,15 +208,15 @@ export default function SpecialistProfile() {
           {/* Two-column layout: Left (identity) + Right (trust) */}
           <div className="flex justify-between items-start gap-4">
             {/* Left block - Identity */}
-            <div className={`flex-1 min-w-0 ${specialist.trustedReviewsTotal > RATING_WINDOW ? "[overflow-wrap:anywhere]" : ""}`}>
+            <div className="flex-1 min-w-0 [overflow-wrap:anywhere]">
               <h1 className="text-lg font-semibold text-foreground">{specialist.name}</h1>
               <p className="mt-1 text-sm text-muted-foreground">{specialist.specialty}</p>
               {specialist.baseServiceName && specialist.baseServicePrice && (
                 <div className="mt-2">
                   <Popover>
                     <PopoverTrigger asChild>
-                      <span className={`inline-flex items-center gap-1 text-xs text-muted-foreground/60 cursor-pointer ${specialist.trustedReviewsTotal > RATING_WINDOW ? "max-w-full [overflow-wrap:anywhere]" : "whitespace-nowrap"}`} data-testid="text-base-service-price">
-                        {specialist.baseServiceName}{specialist.trustedReviewsTotal > RATING_WINDOW ? ' ' : '\u00A0'}—{'\u00A0'}{Number(specialist.baseServicePrice).toLocaleString('ru-RU')}{'\u00A0'}₸
+                      <span className="inline-flex max-w-full items-center gap-1 text-xs text-muted-foreground/60 cursor-pointer" data-testid="text-base-service-price">
+                        {specialist.baseServiceName}{' '}—{'\u00A0'}{Number(specialist.baseServicePrice).toLocaleString('ru-RU')}{'\u00A0'}₸
                         <Info size={10} className="opacity-60" />
                       </span>
                     </PopoverTrigger>
@@ -235,9 +231,9 @@ export default function SpecialistProfile() {
             {/* Right block - Trust (pinned to top) */}
             <div className="flex-shrink-0 flex flex-col items-end text-right">
               {isNewProfile ? (
-                <><span className="text-sm text-muted-foreground" data-testid="text-new-profile">Новый профиль</span>{reviewDate}</>
+                <span className="text-sm text-muted-foreground" data-testid="text-new-profile">Новый профиль</span>
               ) : hasNoData ? (
-                <><span className="text-sm text-muted-foreground" data-testid="text-no-data">Недостаточно данных</span>{reviewDate}</>
+                <span className="text-sm text-muted-foreground" data-testid="text-no-data">Недостаточно данных</span>
               ) : (
                 <>
                   <div className="flex items-center gap-1">
@@ -246,7 +242,7 @@ export default function SpecialistProfile() {
                     </AnimatedStar>
                     <AnimatedRating value={displayRating} className="text-lg font-semibold text-foreground" />
                   </div>
-                  <p className={`mt-0.5 text-xs text-muted-foreground ${specialist.trustedReviewsTotal > RATING_WINDOW ? "max-w-[154px] sm:max-w-[245px]" : ""}`}>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
                     {reviewCount} {(() => {
                       const n = reviewCount % 100;
                       if (n >= 11 && n <= 19) return 'отзывов';
@@ -255,14 +251,7 @@ export default function SpecialistProfile() {
                       if (last >= 2 && last <= 4) return 'отзыва';
                       return 'отзывов';
                     })()}
-                    {specialist.trustedReviewsTotal > RATING_WINDOW && (
-                      <span className="block sm:inline text-xs font-normal text-muted-foreground/70"> {ratingCaption}</span>
-                    )}
-                    {reviewDate}
                   </p>
-                  {specialist.trustedReviewsTotal > RATING_WINDOW && (
-                    <span className="text-xs font-normal text-muted-foreground/70">Всего отзывов: {specialist.trustedReviewsTotal}</span>
-                  )}
                 </>
               )}
               <motion.div 
@@ -273,10 +262,10 @@ export default function SpecialistProfile() {
               >
                 <Popover>
                   <PopoverTrigger asChild>
-                    <span className={`inline-flex items-center gap-1 text-xs cursor-pointer ${(ratingStatus as any).formed ? "text-emerald-600 font-medium" : "text-muted-foreground/60"}`} data-testid="link-rating-status">
+                    <button type="button" className={`inline-flex items-center gap-1 text-xs cursor-pointer ${(ratingStatus as any).formed ? "text-emerald-600 font-medium" : "text-muted-foreground/60"}`} data-testid="link-rating-status">
                       {ratingStatus.label}
-                      <Info size={10} className="opacity-60" />
-                    </span>
+                      <Info size={12} className="shrink-0 opacity-70" />
+                    </button>
                   </PopoverTrigger>
                   <PopoverContent side="bottom" className="max-w-xs text-sm p-3">
                     <p>{ratingStatus.tooltip}</p>
