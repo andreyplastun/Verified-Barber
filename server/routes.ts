@@ -1,3 +1,5 @@
+import { adminEmail } from './admin-score-alert';
+import { handleScoreReply, listLowScores } from './wa-score-replies';
 import { recomputeRatings, recomputeReviewCounts } from './rating-window';
 import {maskReviewsForViewer} from "./review-response";
 import { registerLandingCards } from "./landing-cards";
@@ -39,7 +41,7 @@ import { feedActivitySql, latestTrustedSql, rankFeed } from "./feed-ranking";
 import { installNoIndex, publicProfile } from "./seo";
 import { sql, eq } from "drizzle-orm";
 import { appConfig } from "@shared/schema";
-import { enqueueReviewMessage, getWaSettings, setWaSetting, testAssistBotConnection, sendWaMessageNow, backfillMissingReminders, sendDirectWaMessage, upgradeFollowupOnLinkOpen, handleIncomingMessage, isOptOutMessage, wakeClaimApprovalDispatcher } from "./whatsapp";
+import { toDative, enqueueReviewMessage, getWaSettings, setWaSetting, testAssistBotConnection, sendWaMessageNow, backfillMissingReminders, sendDirectWaMessage, upgradeFollowupOnLinkOpen, handleIncomingMessage, isOptOutMessage, wakeClaimApprovalDispatcher } from "./whatsapp";
 import { getSpecialistAchievements } from "./achievements";
 import { authenticateRequest } from "./auth";
 import {
@@ -3936,7 +3938,6 @@ ${magicLink}`;
 
   // Helper: send email notification to admin about new claim
   async function notifyAdminNewClaim(claim: any, specialistName: string) {
-    const adminEmail = "andreyplastun@gmail.com";
     const resendApiKey = process.env.RESEND_API_KEY;
     if (!resendApiKey) {
       console.log(`[CLAIM-EMAIL] No RESEND_API_KEY set, skipping email notification for claim #${claim.id}`);
@@ -5151,6 +5152,8 @@ ${magicLink}`;
             !(assistBotConfig.connectedPhone && message.recipientPhone &&
               normalizePhone(message.recipientPhone)?.slice(1) !== assistBotConfig.connectedPhone)) {
           await handleAutoReply(message, process.env.WA_AUTOREPLY_ENABLED === "true", {
+            score: (phone, lang, enabled) => handleScoreReply(pool, phone, message.text, enabled, lang,
+              toDative, wakeQueue, message.receivedAt),
             isSpecialist: phone => isSpecialistPhone(pool, phone),
             enqueue: async (phone, lang) => {
               const queued = await enqueueAutoReply(pool, phone, lang);
@@ -5569,6 +5572,14 @@ ${magicLink}`;
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }
+  });
+
+  app.get('/api/admin/whatsapp/low-scores', async (req,res) => {
+    const userId = requireAuthenticatedAdminUserId(req,res);
+    if (!userId || !(await checkAdminRole(req,res,userId))) return;
+    res.set('Cache-Control','private, no-store');
+    try { res.json(await listLowScores(pool)); }
+    catch { res.status(503).json({message:'Не удалось загрузить низкие оценки'}); }
   });
 
   app.get("/api/admin/whatsapp/messages", async (req, res) => {

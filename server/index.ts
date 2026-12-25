@@ -1,3 +1,4 @@
+import { scoreSchema } from './wa-score-replies';
 import {recoverInterruptedInvites} from "./master-access/invites";
 import {prepareMasterAccess} from "./master-access/schema";
 import express, { type Request, Response, NextFunction } from "express";
@@ -651,6 +652,9 @@ app.use((req, res, next) => {
   } catch (err) {
     console.error("[STARTUP] Auto-migration error (non-fatal):", err);
   }
+
+  try { await pool.query(scoreSchema); }
+  catch { console.error('[WA_AUTOREPLY] score storage unavailable'); }
 
   // Keep the enquiry migration outside the legacy multi-statement migration.
   // Every lock and statement wait is bounded; on contention we continue startup

@@ -1,3 +1,5 @@
+import { scoreRequestId, skipScore } from './wa-score-replies';
+import { notifyLowScore } from './admin-score-alert';
 import { dispatchAutoReply, logAutoReply } from "./wa-autoreply";
 import {dispatchInvite,finishInvite,recoverInterruptedInvites} from "./master-access/invites";
 import { storage } from "./storage";
@@ -272,7 +274,7 @@ function dativeWord(n: string): string {
   return n;
 }
 
-function toDative(name: string): string {
+export function toDative(name: string): string {
   const n = name.trim();
   if (!n) return n;
   return n.split(/\s+/).map(dativeWord).join(" ");
@@ -1147,7 +1149,9 @@ async function doSend(msg: typeof waMessages.$inferSelect, source: string = "que
   }
 
   try {
-    const cooldown = await phoneCooldownCheck(msg.customerPhone, msg.id);
+    // A solicited chat reply must not be blocked by its own outbound invitation.
+    const scoreId = msg.messageType === 'autoreply' ? scoreRequestId(msg.dedupeKey) : null;
+    const cooldown = await phoneCooldownCheck(msg.customerPhone, scoreId ?? msg.id);
     if (cooldown.inCooldown && cooldown.lastSentAt) {
       let bypassCooldown = false;
       if (msg.messageType === "reminder" && (msg as any).priority >= 10) {
@@ -1188,7 +1192,8 @@ async function doSend(msg: typeof waMessages.$inferSelect, source: string = "que
       const result = await dispatchAutoReply(phoneLockClient, msg.id, msg.customerPhone,
         process.env.WA_AUTOREPLY_ENABLED === "true" && process.env.NODE_ENV === "production" &&
         !isBeforeWindowStart() && !isPrimaryPastQuiet(),
-        text => sendViaAssistBot(msg.customerPhone, text, msg.id, "autoreply", "autoreply", msg.createdAt!.getTime()));
+        text => sendViaAssistBot(msg.customerPhone, text, msg.id, "autoreply", "autoreply", msg.createdAt!.getTime()),
+        scoreId ? { requestId: scoreId, notify: notifyLowScore } : undefined);
       if (result.skipped) {
         logAutoReply(msg.customerPhone, `skipped ${result.skipped}`);
         await storage.markWaMessageSkipped(msg.id, result.skipped);
@@ -1654,7 +1659,7 @@ async function runWaWorkerLoop(): Promise<void> {
         const seen: number[] = [];
         while (true) {
       const [candidate] = await db.select({
-        id: waMessages.id, bookingId: waMessages.bookingId,
+        id: waMessages.id, bookingId: waMessages.bookingId, dedupeKey: waMessages.dedupeKey,
         messageType: waMessages.messageType, priority: waMessages.priority,
         deadline: waMessages.deadline, scheduledAt: waMessages.scheduledAt,
         customerPhone: waMessages.customerPhone,
@@ -1721,7 +1726,9 @@ async function runWaWorkerLoop(): Promise<void> {
           candidate.firstVisitStatus = "confirmed_new";
         }
 
+        const scoreId = candidate.messageType === 'autoreply' ? scoreRequestId(candidate.dedupeKey) : null;
         if (msgDeadline && Date.now() >= msgDeadline.getTime()) {
+          if (scoreId) await skipScore(pool,scoreId,'not_in_window');
           const reason = candidate.messageType === "primary"
             ? "expired_primary"
             : candidate.messageType === "visit_confirmation"
@@ -1767,6 +1774,7 @@ async function runWaWorkerLoop(): Promise<void> {
         }
 
         if (await storage.isWaOptedOut(candidate.customerPhone)) {
+          if (scoreId) await skipScore(pool,scoreId,null);
           await storage.markWaMessageSkipped(candidate.id, "opt_out");
           console.log(`[WA_SKIP] msg=${candidate.id} booking=${candidate.bookingId} type=${candidate.messageType} reason=opt_out`);
           return false;
@@ -1774,6 +1782,7 @@ async function runWaWorkerLoop(): Promise<void> {
 
         if (candidate.messageType === "autoreply") {
           if (process.env.WA_AUTOREPLY_ENABLED !== "true") {
+            if (scoreId) await skipScore(pool,scoreId,'flag_off');
             const reason = "disabled";
             await storage.markWaMessageSkipped(candidate.id, reason);
             logAutoReply(candidate.customerPhone, `skipped ${reason}`);
@@ -1785,8 +1794,7 @@ async function runWaWorkerLoop(): Promise<void> {
               .where(and(eq(waMessages.id, candidate.id), eq(waMessages.status, "queued")));
             return false;
           }
-          // No visit to validate. The shared budget, spacing, claim, phone lock,
-          // opt-out and cooldown guards still apply.
+          // Score replies revalidate the source visit at the final send claim.
           return ordinaryBudgetOpen;
         }
         const booking = await storage.getBooking(candidate.bookingId);

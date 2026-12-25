@@ -1,3 +1,4 @@
+import { dispatchScoreReply, skipScore, type LowAlert } from './wa-score-replies';
 import type { Pool } from 'pg';
 import type { AssistBotMessage } from './assistbot-payload';
 import { normalizePhone } from './phone-normalization';
@@ -58,6 +59,7 @@ export async function enqueueAutoReply(db: Pick<Pool, 'query'>, phone: string, l
 }
 
 type Actions = {
+  score?: (phone: string, lang: Lang, enabled: boolean) => Promise<boolean>;
   isSpecialist: (phone: string) => Promise<boolean>;
   enqueue: (phone: string, lang: Lang) => Promise<boolean>;
 };
@@ -66,6 +68,11 @@ export async function handleAutoReply(message: Incoming, enabled: boolean, actio
   try {
     phone = normalizePhone(message.phone) ?? '';
     if (phone.length === 11) phone = '+7' + phone.slice(1);
+    // Evaluate before the generic thanks/date filter: 3/10 and emoji are valid scores.
+    if (actions.score && phone && message.direction === 'incoming' && message.personalText &&
+        message.text.trim() && !/RU-/i.test(message.text)) {
+      if (await actions.score(phone, kazakh.test(message.text) ? 'kz' : 'ru', enabled)) return;
+    }
     const decision = decideAutoReply(message, enabled, false, null, Date.now());
     if (decision !== 'ru' && decision !== 'kz') return logAutoReply(phone, `skipped ${decision}`);
     if (!phone) return logAutoReply(phone, 'skipped invalid_phone');
@@ -80,8 +87,16 @@ export async function handleAutoReply(message: Incoming, enabled: boolean, actio
 // Consume this exact reservation before handoff. A recovered 'sending' row must
 // not retry an ambiguous provider timeout. Cooldown starts at dispatch, not enqueue.
 export async function dispatchAutoReply(db: Pick<Pool, 'query'>, id: number, digits: string,
-  enabled: boolean, send: (text: string) => Promise<string | null>) {
+  enabled: boolean, send: (text: string) => Promise<string | null>,
+  score?: {requestId:number; notify:(alert:LowAlert)=>Promise<boolean>}) {
   const phone = '+' + digits;
+  if (score) {
+    if (enabled && await isSpecialistPhone(db, phone)) {
+      await skipScore(db, score.requestId, null);
+      return { skipped:'specialist' } as const;
+    }
+    return dispatchScoreReply(db,id,digits,score.requestId,enabled,send,score.notify);
+  }
   if (!enabled) return { skipped: 'disabled' } as const;
   if (await isSpecialistPhone(db, phone)) return { skipped: 'specialist' } as const;
   const { rows } = await db.query(`UPDATE wa_autoreply_log l SET last_sent_at = clock_timestamp()

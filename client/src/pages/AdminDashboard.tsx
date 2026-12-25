@@ -1,3 +1,4 @@
+import { LowScoreAlerts } from "@/components/admin/LowScoreAlerts";
 import { useState, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient } from "@/lib/queryClient";
@@ -1395,6 +1396,7 @@ export default function AdminDashboard() {
 
         {activeTab === "whatsapp" && (
           <div className="space-y-4">
+            <LowScoreAlerts userId={currentUser?.id || ""} />
             <Card>
               <CardHeader className="pb-3">
                 <CardTitle className="text-lg flex items-center gap-2">

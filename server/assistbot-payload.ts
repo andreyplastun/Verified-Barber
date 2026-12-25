@@ -8,6 +8,7 @@ export interface AssistBotMessage {
   instanceId: string | null;
   direction: Direction;
   personalText?: boolean;
+  receivedAt?: number;
 }
 const object = (v: unknown): Record<string, unknown> | null =>
   v !== null && typeof v === "object" && !Array.isArray(v) ? v as Record<string, unknown> : null;
@@ -46,7 +47,12 @@ export function parseAssistBotPayload(input: unknown) {
       row.recipientPhone || row.instancePhone || row.accountPhone || row.to ||
       root?.recipientPhone || root?.instancePhone || root?.accountPhone,
     );
+    const timestamp = row.timestamp ?? row.time;
+    const numeric = Number(timestamp);
+    const receivedAt = Number.isFinite(numeric) ? (numeric < 1e12 ? numeric * 1000 : numeric)
+      : typeof timestamp === 'string' ? Date.parse(timestamp) : NaN;
     messages.push({
+      ...(Number.isFinite(receivedAt) && { receivedAt }),
       id: nonEmpty(row.id),
       chatId,
       text,
