@@ -107,6 +107,8 @@ export default function AdminDashboard() {
     period: string;
     visits: number;
     uniqueVisitors: number;
+    whatsapp: { opens: number; reviews: number; views: number; clicks: number };
+    unknown: { views: number; clicks: number };
     deviceUniques: number;
     totalEvents: number;
     registrations: { total: number; specialist: number; client: number };
@@ -745,27 +747,47 @@ export default function AdminDashboard() {
               <div className="text-center text-muted-foreground py-8" data-testid="text-stats-loading">Загрузка…</div>
             ) : stats ? (
               <>
-                <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
-                  {[
+                {[
+                  { title: "Самостоятельный трафик", items: [
                     { icon: Users, label: "Заходов в приложение", value: stats.visits, testid: "stat-visits" },
-                    { icon: Eye, label: "Уникальных людей", value: stats.uniqueVisitors, testid: "stat-unique-visitors" },
-                    { icon: UserPlus, label: "Регистраций", value: stats.registrations.total, testid: "stat-registrations" },
+                    { icon: Eye, label: "Уникальных браузеров", value: stats.uniqueVisitors, testid: "stat-unique-visitors" },
                     { icon: Eye, label: "Открытий профилей", value: stats.profileViews, testid: "stat-profile-views" },
                     { icon: MousePointerClick, label: "Попыток записаться", value: stats.bookingClicks, testid: "stat-booking-clicks" },
+                  ] },
+                  { title: "По ссылкам из WhatsApp", items: [
+                    { icon: Eye, label: "Открытий ссылки на отзыв", value: stats.whatsapp.opens, testid: "stat-wa-opens" },
+                    { icon: Star, label: "Отзывов по ссылке", value: stats.whatsapp.reviews, testid: "stat-wa-reviews" },
+                    { icon: Eye, label: "Открытий профилей", value: stats.whatsapp.views, testid: "stat-wa-views" },
+                    { icon: MousePointerClick, label: "Попыток записаться", value: stats.whatsapp.clicks, testid: "stat-wa-clicks" },
+                  ] },
+                  { title: "Всего по сервису", items: [
+                    { icon: Eye, label: "Открытий профилей", value: stats.profileViews + stats.whatsapp.views + stats.unknown.views, testid: "stat-total-views" },
+                    { icon: MousePointerClick, label: "Попыток записаться", value: stats.bookingClicks + stats.whatsapp.clicks + stats.unknown.clicks, testid: "stat-total-clicks" },
+                    { icon: UserPlus, label: "Регистраций", value: stats.registrations.total, testid: "stat-registrations" },
                     { icon: FileEdit, label: "Специалистов редактировали профиль", value: stats.profileEdits, testid: "stat-profile-edits" },
                     { icon: Star, label: "Отзывов оставлено", value: stats.reviews, testid: "stat-reviews" },
-                  ].map((m) => (
-                    <Card key={m.testid}>
-                      <CardContent className="p-3">
-                        <div className="flex items-center gap-2 text-muted-foreground mb-1">
-                          <m.icon className="h-4 w-4" />
-                          <span className="text-xs">{m.label}</span>
-                        </div>
-                        <div className="text-2xl font-bold" data-testid={`text-${m.testid}`}>{m.value}</div>
-                      </CardContent>
-                    </Card>
-                  ))}
-                </div>
+                  ] },
+                ].map(group => (
+                  <section key={group.title} className="space-y-2">
+                    <h3 className="font-semibold text-sm">{group.title}</h3>
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                      {group.items.map(m => (
+                        <Card key={m.testid}>
+                          <CardContent className="p-3 h-full flex flex-col justify-between">
+                            <div className="flex items-center gap-2 text-muted-foreground mb-1">
+                              <m.icon className="h-4 w-4 shrink-0" />
+                              <span className="text-xs">{m.label}</span>
+                            </div>
+                            <div className="text-2xl font-bold" data-testid={`text-${m.testid}`}>{m.value}</div>
+                          </CardContent>
+                        </Card>
+                      ))}
+                    </div>
+                  </section>
+                ))}
+                {(stats.unknown.views > 0 || stats.unknown.clicks > 0) && (
+                  <p className="text-xs text-muted-foreground">Без данных об источнике: открытий профилей — {stats.unknown.views}, попыток записаться — {stats.unknown.clicks}. В блоки трафика не включены.</p>
+                )}
 
                 {stats.registrations.total > 0 && (
                   <div className="text-xs text-muted-foreground" data-testid="text-stats-reg-breakdown">
@@ -777,7 +799,7 @@ export default function AdminDashboard() {
                   <CardContent className="p-3">
                     <div className="flex items-center gap-2 mb-2">
                       <BarChart3 className="h-4 w-4 text-primary" />
-                      <span className="font-semibold text-sm">Топ профилей по открытиям</span>
+                      <span className="font-semibold text-sm">Топ профилей · самостоятельный трафик</span>
                     </div>
                     {stats.topProfiles.length === 0 ? (
                       <div className="text-xs text-muted-foreground" data-testid="text-top-profiles-empty">Нет данных за период</div>
@@ -795,7 +817,7 @@ export default function AdminDashboard() {
                 </Card>
 
                 <p className="text-[11px] text-muted-foreground leading-snug" data-testid="text-stats-note">
-                  «Заходов в приложение» — сколько раз открывали сайт (каждая загрузка). «Уникальных людей» — разные браузеры/устройства (по анонимному id). Точный подсчёт начался с момента включения, поэтому за прошлые дни эти цифры могут быть 0.
+                  Заход — загрузка сайта без ссылки на отзыв или подтверждение визита. Уникальные браузеры считаются только среди этих заходов. Попытка записаться — нажатие кнопки, не подтверждённая запись.
                 </p>
               </>
             ) : (

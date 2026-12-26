@@ -1,8 +1,8 @@
 import { updateClarityTags, syncClarityAuth } from "@/lib/clarity";
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import { Switch, Route, Redirect, useLocation, useSearch } from "wouter";
 import { queryClient } from "./lib/queryClient";
-import { trackAppOpen } from "@/lib/analytics";
+import { syncTrafficAuth } from "@/lib/analytics";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -217,30 +217,10 @@ function AppContent() {
     const resolved = analyticsAuthReady && !loading &&
       (!authUser || (user !== null && user.id === authUser.id));
     syncClarityAuth(resolved, user);
+    syncTrafficAuth(resolved, user?.role === 'admin');
   }, [analyticsAuthReady, loading, authUser, user]);
   useEffect(() => { updateClarityTags(); }, [location, search]);
 
-  const appOpenHandled = useRef(false);
-  useEffect(() => {
-    // Wait until auth is known: admin visits (and any later visit from a device
-    // an admin has used) are internal traffic, not real app visits.
-    const resolved = analyticsAuthReady && !loading &&
-      (!authUser || (user !== null && user.id === authUser.id));
-    if (!resolved) return;
-    let internalDevice = false;
-    try {
-      if (user?.role === 'admin') localStorage.setItem('rateus_internal_device', '1');
-      internalDevice = localStorage.getItem('rateus_internal_device') === '1';
-    } catch {}
-    if (appOpenHandled.current) return;
-    appOpenHandled.current = true;
-    // Don't count review-link openings (WhatsApp magic links) as real app visits.
-    const path = window.location.pathname;
-    const isReviewLink = path.startsWith('/r/') || path.startsWith('/review/') || path.startsWith('/visit-confirm/');
-    if (!isReviewLink && !internalDevice) {
-      trackAppOpen();
-    }
-  }, [analyticsAuthReady, loading, authUser, user]);
   const hideNavigation = location.startsWith('/r/') || location.startsWith('/claim/') || location.startsWith('/review/') || location.startsWith('/visit-confirm/');
   const isCriticalFlow = location.startsWith('/r/') || location.startsWith('/review/') || location.startsWith('/book/') || location.startsWith('/claim/') || location.startsWith('/visit-confirm/');
   const hideInstallBanner = isCriticalFlow || location === '/auth' || location === '/join' || !user || user.role === 'admin';

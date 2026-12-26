@@ -1,0 +1,37 @@
+import { sql, type SQL } from 'drizzle-orm';
+
+export const botPattern = 'bot|crawl|spider|slurp|facebookexternalhit|meta-externalagent|meta-webindexer|headless|lighthouse|^whatsapp/|vkshare';
+
+// `source` on booking_click is the destination channel, not how the visit began.
+// Older clicks/views have no entry marker. Never infer it from a shared user agent.
+export function trafficStats(eventsPeriod: SQL, submittedPeriod: SQL) {
+  return sql`WITH human AS (
+    SELECT event_type, anon_id, specialist_id, user_agent, metadata->>'trafficEntry' AS entry
+    FROM analytics_events WHERE ${eventsPeriod} AND coalesce(user_agent,'') !~* ${botPattern}
+  ), opens AS (
+    SELECT * FROM human WHERE event_type='app_open' AND entry IS DISTINCT FROM 'review_link'
+  ), top AS (
+    SELECT specialist_id AS id, count(*)::int AS count FROM human
+    WHERE event_type='profile_view' AND entry='website' AND specialist_id IS NOT NULL
+    GROUP BY specialist_id ORDER BY count DESC, specialist_id LIMIT 10
+  ) SELECT
+    (SELECT count(*) FROM opens) AS app_opens,
+    (SELECT count(DISTINCT nullif(trim(anon_id),'')) FROM opens) AS unique_visitors,
+    (SELECT count(DISTINCT user_agent) FROM opens) AS ua_uniques,
+    count(*) AS total,
+    count(*) FILTER (WHERE event_type='profile_view' AND entry='website') AS views,
+    count(*) FILTER (WHERE event_type='booking_click' AND entry='website') AS clicks,
+    count(*) FILTER (WHERE event_type='magic_link_opened') AS wa_opens,
+    count(*) FILTER (WHERE event_type='profile_view' AND entry='review_link') AS wa_views,
+    count(*) FILTER (WHERE event_type='booking_click' AND entry='review_link') AS wa_clicks,
+    count(*) FILTER (WHERE event_type='profile_view' AND entry IS NULL) AS unknown_views,
+    count(*) FILTER (WHERE event_type='booking_click' AND entry IS NULL) AS unknown_clicks,
+    count(DISTINCT specialist_id) FILTER (WHERE event_type='profile_updated') AS edits,
+    (SELECT count(DISTINCT ml.booking_id) FROM magic_links ml
+      WHERE ml.review_submitted_at IS NOT NULL AND ${submittedPeriod}
+      AND EXISTS (SELECT 1 FROM analytics_events e WHERE e.magic_link_id=ml.id
+        AND e.event_type='magic_link_opened' AND coalesce(e.user_agent,'') !~* ${botPattern})) AS wa_reviews,
+    (SELECT json_agg(json_build_object('id',t.id,'name',coalesce(s.name,'#'||t.id),'count',t.count)
+      ORDER BY t.count DESC,t.id) FROM top t LEFT JOIN specialists s ON s.id=t.id) AS top_profiles
+  FROM human`;
+}

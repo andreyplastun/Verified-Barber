@@ -1,3 +1,4 @@
+import { trackEvent } from "@/lib/analytics";
 import { useState } from "react";
 import { Calendar, Instagram, Phone } from "lucide-react";
 import { FaWhatsapp } from "react-icons/fa";
@@ -35,24 +36,6 @@ function buildInstagramLink(raw: string): string {
   if (/^https?:\/\//i.test(v)) return v;
   const handle = v.replace(/^@+/, "").replace(/^instagram\.com\//i, "");
   return `https://instagram.com/${handle}`;
-}
-
-function trackBookingClick(specialistId: number, channel: Channel) {
-  try {
-    fetch("/api/analytics/event", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        eventType: "booking_click",
-        specialistId,
-        source: channel,
-        userAgent: navigator.userAgent,
-      }),
-      keepalive: true,
-    }).catch(() => {});
-  } catch {
-    // analytics must never break UX
-  }
 }
 
 function resolveChannel(s: BookingButtonProps["specialist"]): {
@@ -95,7 +78,7 @@ export function BookingButton({ specialist, variant = "default", className = "" 
 
   const handleClick = async (e: React.MouseEvent) => {
     e.stopPropagation();
-    trackBookingClick(specialist.id, channel);
+    trackEvent("booking_click", { specialistId: specialist.id, source: channel });
     if (variant === "profile" && channel === "whatsapp") {
       e.preventDefault();
       const popup = window.open("about:blank", "_blank");

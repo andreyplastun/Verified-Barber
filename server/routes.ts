@@ -1,3 +1,4 @@
+import { botPattern as BOT_UA_SQL, trafficStats } from "./admin-traffic";
 import { adminEmail } from './admin-score-alert';
 import { handleScoreReply, listLowScores } from './wa-score-replies';
 import { recomputeRatings, recomputeReviewCounts } from './rating-window';
@@ -533,7 +534,6 @@ async function checkAndAutoActivateSpecialist(specialistId: number): Promise<voi
   }
 }
 
-const BOT_UA_SQL = 'bot|crawl|spider|slurp|facebookexternalhit|meta-externalagent|meta-webindexer|headless|lighthouse|^whatsapp/|vkshare';
 const BOT_UA_RE = new RegExp(BOT_UA_SQL, 'i');
 
 export async function registerRoutes(
@@ -2546,7 +2546,7 @@ export async function registerRoutes(
       
       // Link-preview robots (Facebook/Meta, Telegram, Google…) are not visits.
       const uaForBots = String(userAgent || req.headers['user-agent'] || '');
-      if (eventType === 'app_open' && BOT_UA_RE.test(uaForBots)) {
+      if (BOT_UA_RE.test(uaForBots) || BOT_UA_RE.test(req.get('user-agent') || '')) {
         return res.json({ success: true, skipped: 'bot' });
       }
 
@@ -2559,9 +2559,13 @@ export async function registerRoutes(
         }
       }
       
+      const entry = req.body.trafficEntry;
+      const traffic = ['app_open','profile_view','booking_click','magic_link_opened','review_screen_loaded'].includes(eventType);
       await storage.trackAnalyticsEvent({
         eventType,
-        metadata: req.body.metadata === undefined ? undefined : landingMetadataSchema.parse(req.body.metadata),
+        metadata: traffic && (entry === 'website' || entry === 'review_link')
+          ? { trafficEntry: entry }
+          : req.body.metadata === undefined ? undefined : landingMetadataSchema.parse(req.body.metadata),
         magicLinkId,
         bookingId,
         specialistId,
@@ -5665,36 +5669,7 @@ ${magicLink}`;
         sql`(${sql.raw(col)} AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Almaty')::date ${cmp}`;
       const aeCond = dateCol('created_at');
 
-      // Older rows may include link-preview robots; never count them as people.
-      const notBot = sql`COALESCE(user_agent, '') !~* ${BOT_UA_SQL}`;
-      const visits = await db.execute(sql`
-        SELECT
-          COUNT(*) FILTER (WHERE event_type = 'app_open' AND ${notBot}) AS app_opens,
-          COUNT(DISTINCT anon_id) FILTER (WHERE anon_id IS NOT NULL AND anon_id <> '' AND ${notBot}) AS unique_visitors,
-          COUNT(DISTINCT user_agent) FILTER (WHERE ${notBot}) AS ua_uniques,
-          COUNT(*) AS total
-        FROM analytics_events WHERE ${aeCond}
-      `);
-      const profileViews = await db.execute(sql`
-        SELECT COUNT(*) AS cnt FROM analytics_events
-        WHERE event_type = 'profile_view' AND ${aeCond}
-      `);
-      const bookingClicks = await db.execute(sql`
-        SELECT COUNT(*) AS cnt FROM analytics_events
-        WHERE event_type = 'booking_click' AND ${aeCond}
-      `);
-      const profileEdits = await db.execute(sql`
-        SELECT COUNT(DISTINCT specialist_id) AS cnt FROM analytics_events
-        WHERE event_type = 'profile_updated' AND ${aeCond}
-      `);
-      const topProfiles = await db.execute(sql`
-        SELECT ae.specialist_id AS id, s.name, COUNT(*) AS cnt
-        FROM analytics_events ae
-        LEFT JOIN specialists s ON s.id = ae.specialist_id
-        WHERE ae.event_type = 'profile_view' AND ${aeCond}
-        GROUP BY ae.specialist_id, s.name
-        ORDER BY cnt DESC LIMIT 10
-      `);
+      const visits = await db.execute(trafficStats(aeCond, dateCol('ml.review_submitted_at')));
       const registrations = await db.execute(sql`
         SELECT role, COUNT(*) AS cnt FROM users
         WHERE ${dateCol('created_at')} GROUP BY role
@@ -5719,15 +5694,14 @@ ${magicLink}`;
           specialist: regByRole.specialist || 0,
           client: regByRole.client || 0,
         },
-        profileViews: Number((profileViews.rows[0] as any)?.cnt || 0),
-        bookingClicks: Number((bookingClicks.rows[0] as any)?.cnt || 0),
-        profileEdits: Number((profileEdits.rows[0] as any)?.cnt || 0),
+        profileViews: Number(vrow.views),
+        bookingClicks: Number(vrow.clicks),
+        whatsapp: { opens: Number(vrow.wa_opens), reviews: Number(vrow.wa_reviews),
+          views: Number(vrow.wa_views), clicks: Number(vrow.wa_clicks) },
+        unknown: { views: Number(vrow.unknown_views), clicks: Number(vrow.unknown_clicks) },
+        profileEdits: Number(vrow.edits),
         reviews: Number((reviewsCount.rows[0] as any)?.cnt || 0),
-        topProfiles: (topProfiles.rows as any[]).map(r => ({
-          id: r.id,
-          name: r.name || `#${r.id}`,
-          count: Number(r.cnt),
-        })),
+        topProfiles: vrow.top_profiles ?? [],
       });
     } catch (err: any) {
       console.error("[admin/stats] error:", err);

@@ -1,3 +1,4 @@
+import { trackEvent as trackAnalytics } from "@/lib/analytics";
 import { useState, useEffect, useRef, useMemo } from "react";
 import { useLocation, useRoute, Link } from "wouter";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -252,26 +253,13 @@ export default function MagicReviewPage() {
   const screenLoadedTrackedRef = useRef(false);
   const geoRequestedRef = useRef(false);
 
-  const trackEvent = async (eventType: string, extraData?: Record<string, any>) => {
-    try {
-      await fetch('/api/analytics/event', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          eventType,
-          magicLinkId: linkData?.magicLinkId,
-          bookingId: linkData?.bookingId,
-          specialistId: linkData?.specialistId,
-          sentAt: linkData?.sentAt,
-          userAgent: navigator.userAgent,
-          source: 'whatsapp',
-          ...extraData,
-        }),
-      });
-    } catch (e) {
-      // Ignore analytics errors - don't disrupt user experience
-    }
-  };
+  const trackEvent = (eventType: string) => trackAnalytics(eventType, {
+    magicLinkId: linkData?.magicLinkId,
+    bookingId: linkData?.bookingId,
+    specialistId: linkData?.specialistId,
+    sentAt: linkData?.sentAt,
+    source: 'whatsapp',
+  });
 
   // Track magic_link_opened when page loads and we have valid link data
   useEffect(() => {
