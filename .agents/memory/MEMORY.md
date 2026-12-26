@@ -1,3 +1,4 @@
+- [Баланс приглашений](review-invitation-balance.md) — пока в Rateus только парикмахерские владельца, важен равномерный рост числа отзывов.
 - [Landing attribution](landing-attribution-policy.md) — session UTM attribution; exit reports use per-visit maxima, not summed snapshots.
 - [Clarity internal traffic](clarity-internal-traffic.md) — exclude admins on every route; unresolved auth must fail closed; specialists identify by account ID only.
 - [Review anonymity wording](review-anonymity-copy.md) — say «Можно анонимно», without explanations about what the master cannot see.
