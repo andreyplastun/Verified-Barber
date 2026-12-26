@@ -114,6 +114,7 @@ export default function AdminDashboard() {
     registrations: { total: number; specialist: number; client: number };
     profileViews: number;
     bookingClicks: number;
+    bookingChannels: Record<"site" | "link" | "all", { whatsapp: number; online: number }>;
     profileEdits: number;
     reviews: number;
     topProfiles: { id: number; name: string; count: number }[];
@@ -752,17 +753,17 @@ export default function AdminDashboard() {
                     { icon: Users, label: "Заходов в приложение", value: stats.visits, testid: "stat-visits" },
                     { icon: Eye, label: "Уникальных браузеров", value: stats.uniqueVisitors, testid: "stat-unique-visitors" },
                     { icon: Eye, label: "Открытий профилей", value: stats.profileViews, testid: "stat-profile-views" },
-                    { icon: MousePointerClick, label: "Попыток записаться", value: stats.bookingClicks, testid: "stat-booking-clicks" },
+                    { icon: MousePointerClick, label: "Попыток записаться", value: stats.bookingClicks, channels: stats.bookingChannels?.site, testid: "stat-booking-clicks" },
                   ] },
                   { title: "По ссылкам из WhatsApp", items: [
                     { icon: Eye, label: "Открытий ссылки на отзыв", value: stats.whatsapp.opens, testid: "stat-wa-opens" },
                     { icon: Star, label: "Отзывов по ссылке", value: stats.whatsapp.reviews, testid: "stat-wa-reviews" },
                     { icon: Eye, label: "Открытий профилей", value: stats.whatsapp.views, testid: "stat-wa-views" },
-                    { icon: MousePointerClick, label: "Попыток записаться", value: stats.whatsapp.clicks, testid: "stat-wa-clicks" },
+                    { icon: MousePointerClick, label: "Попыток записаться", value: stats.whatsapp.clicks, channels: stats.bookingChannels?.link, testid: "stat-wa-clicks" },
                   ] },
                   { title: "Всего по сервису", items: [
                     { icon: Eye, label: "Открытий профилей", value: stats.profileViews + stats.whatsapp.views + stats.unknown.views, testid: "stat-total-views" },
-                    { icon: MousePointerClick, label: "Попыток записаться", value: stats.bookingClicks + stats.whatsapp.clicks + stats.unknown.clicks, testid: "stat-total-clicks" },
+                    { icon: MousePointerClick, label: "Попыток записаться", value: stats.bookingClicks + stats.whatsapp.clicks + stats.unknown.clicks, channels: stats.bookingChannels?.all, testid: "stat-total-clicks" },
                     { icon: UserPlus, label: "Регистраций", value: stats.registrations.total, testid: "stat-registrations" },
                     { icon: FileEdit, label: "Специалистов редактировали профиль", value: stats.profileEdits, testid: "stat-profile-edits" },
                     { icon: Star, label: "Отзывов оставлено", value: stats.reviews, testid: "stat-reviews" },
@@ -779,6 +780,15 @@ export default function AdminDashboard() {
                               <span className="text-xs">{m.label}</span>
                             </div>
                             <div className="text-2xl font-bold" data-testid={`text-${m.testid}`}>{m.value}</div>
+                            {"channels" in m && m.channels && (
+                              <div className="mt-1 space-y-1 text-xs text-muted-foreground tabular-nums">
+                                <div className="flex justify-between gap-1">WhatsApp <span>{m.channels.whatsapp}</span></div>
+                                <div className="flex justify-between gap-1">Онлайн-запись <span>{m.channels.online}</span></div>
+                                {m.value > m.channels.whatsapp + m.channels.online && (
+                                  <div className="flex justify-between gap-1">Другие <span>{m.value - m.channels.whatsapp - m.channels.online}</span></div>
+                                )}
+                              </div>
+                            )}
                           </CardContent>
                         </Card>
                       ))}

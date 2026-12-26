@@ -6,7 +6,7 @@ export const botPattern = 'bot|crawl|spider|slurp|facebookexternalhit|meta-exter
 // Older clicks/views have no entry marker. Never infer it from a shared user agent.
 export function trafficStats(eventsPeriod: SQL, submittedPeriod: SQL) {
   return sql`WITH human AS (
-    SELECT event_type, anon_id, specialist_id, user_agent, metadata->>'trafficEntry' AS entry
+    SELECT event_type, source, anon_id, specialist_id, user_agent, metadata->>'trafficEntry' AS entry
     FROM analytics_events WHERE ${eventsPeriod} AND coalesce(user_agent,'') !~* ${botPattern}
   ), opens AS (
     SELECT * FROM human WHERE event_type='app_open' AND entry IS DISTINCT FROM 'review_link'
@@ -26,6 +26,12 @@ export function trafficStats(eventsPeriod: SQL, submittedPeriod: SQL) {
     count(*) FILTER (WHERE event_type='booking_click' AND entry='review_link') AS wa_clicks,
     count(*) FILTER (WHERE event_type='profile_view' AND entry IS NULL) AS unknown_views,
     count(*) FILTER (WHERE event_type='booking_click' AND entry IS NULL) AS unknown_clicks,
+    count(*) FILTER (WHERE event_type='booking_click' AND source='whatsapp' AND entry='website') AS site_whatsapp,
+    count(*) FILTER (WHERE event_type='booking_click' AND source='booking_url' AND entry='website') AS site_online,
+    count(*) FILTER (WHERE event_type='booking_click' AND source='whatsapp' AND entry='review_link') AS link_whatsapp,
+    count(*) FILTER (WHERE event_type='booking_click' AND source='booking_url' AND entry='review_link') AS link_online,
+    count(*) FILTER (WHERE event_type='booking_click' AND source='whatsapp') AS all_whatsapp,
+    count(*) FILTER (WHERE event_type='booking_click' AND source='booking_url') AS all_online,
     count(DISTINCT specialist_id) FILTER (WHERE event_type='profile_updated') AS edits,
     (SELECT count(DISTINCT ml.booking_id) FROM magic_links ml
       WHERE ml.review_submitted_at IS NOT NULL AND ${submittedPeriod}

@@ -26,14 +26,17 @@ test('only app opens define unique browsers; split profile and booking traffic, 
       INSERT INTO specialists VALUES(1,'Test');
       CREATE TABLE magic_links(id int,booking_id int,review_submitted_at timestamp);
       INSERT INTO magic_links VALUES (1,10,now()),(2,11,now());
-      CREATE TABLE analytics_events(event_type text,anon_id text,user_agent text,metadata jsonb,specialist_id int,magic_link_id int);
+      CREATE TABLE analytics_events(event_type text,anon_id text,user_agent text,metadata jsonb,specialist_id int,magic_link_id int,source text);
       INSERT INTO analytics_events VALUES
       ('app_open','a','Safari',NULL,NULL,NULL),('app_open','a','Safari',NULL,NULL,NULL),
       ('login_view','b','Safari',NULL,NULL,NULL),('app_open','bot','Googlebot',NULL,NULL,NULL),
       ('profile_view','c','Safari',NULL,1,NULL),('profile_view',NULL,'WhatsApp/2','{"trafficEntry":"website"}',1,NULL),
       ('profile_view','a','Safari','{"trafficEntry":"website"}',1,NULL),('profile_view',NULL,'Safari','{"trafficEntry":"review_link"}',1,NULL),
       ('booking_click',NULL,'Safari','{"trafficEntry":"review_link"}',1,NULL),('booking_click','a','Safari','{"trafficEntry":"website"}',1,NULL),
-      ('magic_link_opened',NULL,'Safari',NULL,1,1),('magic_link_opened',NULL,'Googlebot',NULL,1,2)`);
+      ('magic_link_opened',NULL,'Safari',NULL,1,1),('magic_link_opened',NULL,'Googlebot',NULL,1,2);
+      UPDATE analytics_events SET source=CASE WHEN anon_id='a' THEN 'whatsapp' ELSE 'booking_url' END WHERE event_type='booking_click';
+      INSERT INTO analytics_events VALUES ('booking_click',NULL,'Googlebot',NULL,1,NULL,'booking_url'),
+        ('booking_click',NULL,'Safari',NULL,1,NULL,'whatsapp')`);
     const {
       rows: [r],
     } = await drizzle(pool).execute(trafficStats(sql`true`, sql`true`));
@@ -51,6 +54,7 @@ test('only app opens define unique browsers; split profile and booking traffic, 
       ].map(Number),
       [2, 1, 1, 1, 1, 1, 1, 1, 1],
     );
+    assert.deepEqual([r.site_whatsapp,r.site_online,r.link_whatsapp,r.link_online,r.all_whatsapp,r.all_online].map(Number), [1,0,0,1,2,1]);
     assert.deepEqual(r.top_profiles, [{ id: 1, name: 'Test', count: 1 }]);
   } finally {
     await pool.end();

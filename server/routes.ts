@@ -5696,6 +5696,11 @@ ${magicLink}`;
         },
         profileViews: Number(vrow.views),
         bookingClicks: Number(vrow.clicks),
+        bookingChannels: {
+          site: { whatsapp: Number(vrow.site_whatsapp), online: Number(vrow.site_online) },
+          link: { whatsapp: Number(vrow.link_whatsapp), online: Number(vrow.link_online) },
+          all: { whatsapp: Number(vrow.all_whatsapp), online: Number(vrow.all_online) },
+        },
         whatsapp: { opens: Number(vrow.wa_opens), reviews: Number(vrow.wa_reviews),
           views: Number(vrow.wa_views), clicks: Number(vrow.wa_clicks) },
         unknown: { views: Number(vrow.unknown_views), clicks: Number(vrow.unknown_clicks) },
