@@ -133,7 +133,9 @@ export default function AdminDashboard() {
   const [waMessageLimit, setWaMessageLimit] = useState(50);
   const [waStatsPeriod, setWaStatsPeriod] = useState(7);
   const [specialistFormOpen, setSpecialistFormOpen] = useState(false);
-  const [editingSpecialist, setEditingSpecialist] = useState<Specialist | null>(null);
+  type AdminSpecialist = Specialist & { weeklyReviewLimit?: number | null };
+  const [editingSpecialist, setEditingSpecialist] = useState<AdminSpecialist | null>(null);
+  const [weeklyLimit, setWeeklyLimit] = useState("");
   const [specialistForm, setSpecialistForm] = useState({
     name: "",
     category: "barber",
@@ -144,7 +146,7 @@ export default function AdminDashboard() {
     status: "active",
   });
 
-  const { data: specialists = [], refetch: refetchSpecialists } = useQuery<Specialist[]>({
+  const { data: specialists = [], refetch: refetchSpecialists } = useQuery<AdminSpecialist[]>({
     queryKey: ["/api/admin/specialists"],
     queryFn: async () => {
       const res = await fetch("/api/admin/specialists", {
@@ -395,7 +397,7 @@ export default function AdminDashboard() {
   });
 
   const updateSpecialistMutation = useMutation({
-    mutationFn: async ({ id, data }: { id: number; data: Partial<Specialist> }) => {
+    mutationFn: async ({ id, data }: { id: number; data: Partial<AdminSpecialist> }) => {
       const res = await fetch(`/api/admin/specialists/${id}`, {
         method: "PATCH",
         headers: {
@@ -1201,6 +1203,7 @@ export default function AdminDashboard() {
                             <p className="text-xs text-muted-foreground">
                               {categoryLabels[s.category as keyof typeof categoryLabels] || s.category} • {s.city}
                               {s.phone && ` • ${s.phone}`}
+                              {s.weeklyReviewLimit && <span className="block">Лимит ссылок: {s.weeklyReviewLimit} за 7 дней</span>}
                             </p>
                           </div>
                         </div>
@@ -1210,6 +1213,7 @@ export default function AdminDashboard() {
                             variant="outline"
                             onClick={() => {
                               setEditingSpecialist(s);
+                              setWeeklyLimit(s.weeklyReviewLimit?.toString() ?? "");
                               setSpecialistForm({
                                 name: s.name,
                                 category: s.category,
@@ -1266,6 +1270,7 @@ export default function AdminDashboard() {
                         <p className="text-xs text-muted-foreground">
                           {categoryLabels[s.category as keyof typeof categoryLabels] || s.category} • {s.city}
                           {s.phone && ` • ${s.phone}`}
+                          {s.weeklyReviewLimit && <span className="block">Лимит ссылок: {s.weeklyReviewLimit} за 7 дней</span>}
                         </p>
                       </div>
                     </div>
@@ -1275,6 +1280,7 @@ export default function AdminDashboard() {
                         variant="outline"
                         onClick={() => {
                           setEditingSpecialist(s);
+                          setWeeklyLimit(s.weeklyReviewLimit?.toString() ?? "");
                           setSpecialistForm({
                             name: s.name,
                             category: s.category,
@@ -1784,19 +1790,21 @@ export default function AdminDashboard() {
             onSubmit={(e) => {
               e.preventDefault();
               if (editingSpecialist) {
-                updateSpecialistMutation.mutate({
-                  id: editingSpecialist.id,
-                  data: {
-                    name: specialistForm.name,
-                    category: specialistForm.category as "barber" | "manicure" | "cosmetology" | "doctor" | "trainer" | "auto_service",
-                    subcategory: specialistForm.subcategory || null,
-                    city: specialistForm.city,
-                    serviceLocation: specialistForm.serviceLocation || null,
-                    phone: specialistForm.phone || null,
-                    status: specialistForm.status as "pending" | "active",
-                    isActive: specialistForm.status === "active",
-                  },
-                });
+                const data: Partial<AdminSpecialist> = {};
+                if (weeklyLimit !== (editingSpecialist.weeklyReviewLimit?.toString() ?? "")) {
+                  data.weeklyReviewLimit = weeklyLimit === "" ? null : Number(weeklyLimit);
+                }
+                // Editing just the quota must not rewrite the public profile or reactivate it.
+                if (specialistForm.name !== editingSpecialist.name) data.name = specialistForm.name;
+                if (specialistForm.category !== editingSpecialist.category) data.category = specialistForm.category as Specialist["category"];
+                if (specialistForm.city !== editingSpecialist.city) data.city = specialistForm.city;
+                if (specialistForm.phone !== (editingSpecialist.phone ?? "")) data.phone = specialistForm.phone || null;
+                if (specialistForm.status !== editingSpecialist.status) {
+                  data.status = specialistForm.status as Specialist["status"];
+                  data.isActive = specialistForm.status === "active";
+                }
+                if (!Object.keys(data).length) { setSpecialistFormOpen(false); return; }
+                updateSpecialistMutation.mutate({ id: editingSpecialist.id, data });
               } else {
                 createSpecialistMutation.mutate(specialistForm);
               }
@@ -1870,6 +1878,22 @@ export default function AdminDashboard() {
                 </SelectContent>
               </Select>
             </div>
+            {editingSpecialist && (
+              <div className="space-y-2">
+                <Label htmlFor="weekly-review-limit">Ссылки на отзыв за 7 дней</Label>
+                <div className="flex items-center gap-2">
+                  <Input id="weekly-review-limit" data-testid="input-weekly-review-limit" type="number"
+                    inputMode="numeric" min={1} max={999} step={1} placeholder="Без ограничения"
+                    value={weeklyLimit} onChange={e => setWeeklyLimit(e.target.value)} />
+                  {weeklyLimit && <Button type="button" variant="outline" onClick={() => setWeeklyLimit("")}>Снять лимит</Button>}
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  {weeklyLimit && Number(weeklyLimit) > 0
+                    ? `Не более ${Math.ceil(Number(weeklyLimit) / 7)} в день. Учитываются отправки за последние 7 дней.`
+                    : "Действуют только общие ограничения рассылки."}
+                </p>
+              </div>
+            )}
             {editingSpecialist && <LoginPhoneField specialistId={editingSpecialist.id} />}
             <Button
               type="submit"

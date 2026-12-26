@@ -1,3 +1,4 @@
+import { ensureSpecialistLimits, limitKey, limitPrefix, validWeeklyLimit } from "./wa-specialist-limits";
 import { postReviewEvents } from "../shared/post-review";
 import { botPattern as BOT_UA_SQL, trafficStats } from "./admin-traffic";
 import { adminEmail } from './admin-score-alert';
@@ -42,7 +43,7 @@ import { db } from "./db";
 import { feedActivitySql, latestTrustedSql, rankFeed } from "./feed-ranking";
 import { installNoIndex, publicProfile } from "./seo";
 import { sql, eq } from "drizzle-orm";
-import { appConfig } from "@shared/schema";
+import { appConfig, specialists as specialistTable } from "@shared/schema";
 import { toDative, enqueueReviewMessage, getWaSettings, setWaSetting, testAssistBotConnection, sendWaMessageNow, backfillMissingReminders, sendDirectWaMessage, upgradeFollowupOnLinkOpen, handleIncomingMessage, isOptOutMessage, wakeClaimApprovalDispatcher } from "./whatsapp";
 import { getSpecialistAchievements } from "./achievements";
 import { authenticateRequest } from "./auth";
@@ -1379,8 +1380,13 @@ export async function registerRoutes(
         return res.status(403).json({ message: "Forbidden" });
       }
 
-      const specialists = await storage.getSpecialists();
-      res.json(specialists);
+      await ensureSpecialistLimits(pool);
+      const [specialists, limits] = await Promise.all([
+        storage.getSpecialists(),
+        db.select().from(appConfig).where(sql`${appConfig.key} LIKE ${limitPrefix + '%'}`),
+      ]);
+      const byKey = new Map(limits.map(row => [row.key, Number(row.value)]));
+      res.json(specialists.map(s => ({ ...s, weeklyReviewLimit: byKey.get(limitKey(s.id)) || null })));
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }
@@ -1448,10 +1454,26 @@ export async function registerRoutes(
       }
 
       const specialistId = Number(req.params.id);
-      const updates = req.body;
+      const { weeklyReviewLimit, ...updates } = req.body;
+      if (weeklyReviewLimit !== undefined && !validWeeklyLimit(weeklyReviewLimit)) {
+        return res.status(400).json({ message: "Укажите целое число от 1 до 999 или очистите поле" });
+      }
       const currentSpecialist = await storage.getSpecialist(specialistId);
-
-      await storage.updateSpecialist(specialistId, updates);
+      if (!currentSpecialist) return res.status(404).json({ message: "Специалист не найден" });
+      if (weeklyReviewLimit === undefined) {
+        await storage.updateSpecialist(specialistId, updates);
+      } else {
+        const value = String(weeklyReviewLimit ?? 0);
+        await db.transaction(async tx => {
+          await tx.execute(sql`SELECT pg_advisory_xact_lock(602173145)`);
+          if (Object.keys(updates).length) {
+            await tx.update(specialistTable).set(updates).where(eq(specialistTable.id, specialistId));
+          }
+          await tx.insert(appConfig).values({ key: limitKey(specialistId), value })
+            .onConflictDoUpdate({ target: appConfig.key, set: { value } });
+        });
+        wakeQueue();
+      }
       if (
         currentSpecialist &&
         (Object.prototype.hasOwnProperty.call(updates, "whatsapp") ||

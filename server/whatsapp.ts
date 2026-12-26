@@ -1,3 +1,4 @@
+import { ensureSpecialistLimits, withinSpecialistLimit, growthOrder } from "./wa-specialist-limits";
 import { scoreRequestId, skipScore } from './wa-score-replies';
 import { notifyLowScore } from './admin-score-alert';
 import { dispatchAutoReply, logAutoReply } from "./wa-autoreply";
@@ -33,7 +34,7 @@ import type { PoolClient } from "pg";
 import { getVisitConfirmationSendAt } from "./visit-confirmation-policy";
 import { confirmVisitFromSpecialistChat } from "./visit-confirmations";
 import { hashPhoneToLockId } from "./wa-phone-lock";
-import { appConfig, waMessages, magicLinks, bookings, specialistReminders } from "@shared/schema";
+import { appConfig, waMessages, magicLinks, bookings, specialistReminders, specialists } from "@shared/schema";
 import {
   assertReviewDispatchAllowed,
   dispatchWithReviewPolicy,
@@ -1422,6 +1423,7 @@ async function claimWaMessageForDispatch(
     WHERE wm.id = ${messageId}
       AND wm.status = 'queued'
       AND ${reviewRequestCandidateSql(sql`wm.message_type`)}
+      AND ${withinSpecialistLimit(sql`wm.message_type`,sql`wm.specialist_id`)}
       AND (wm.deadline IS NULL OR wm.deadline > NOW())
       AND ((wm.message_type = 'autoreply' AND wm.booking_id = 0 AND wm.specialist_id = 0) OR EXISTS (
         SELECT 1
@@ -1525,6 +1527,7 @@ async function runWaWorkerLoop(): Promise<void> {
         return startWaWorkerLoop();
       }
 
+      await ensureSpecialistLimits(pool);
       // One scalar result while idle; no message bodies or candidate lists.
       const probe = await db.execute(sql`
         SELECT min(next_at) AS next_at FROM (
@@ -1670,9 +1673,11 @@ async function runWaWorkerLoop(): Promise<void> {
       })
         .from(waMessages)
         .leftJoin(bookings, eq(bookings.id, waMessages.bookingId))
+        .leftJoin(specialists, eq(specialists.id, waMessages.specialistId))
         .where(
           and(
             eq(waMessages.status, "queued"),
+            withinSpecialistLimit(waMessages.messageType,waMessages.specialistId),
             unseenWaCandidate(seen),
             reviewRequestCandidateSql(waMessages.messageType),
             sql`${waMessages.scheduledAt} <= ${currentNow}`,
@@ -1684,6 +1689,7 @@ async function runWaWorkerLoop(): Promise<void> {
             waMessages.messageType, waMessages.priority, bookings.firstVisitStatus,
             bookings.manualPresenceVersion, NEW_CLIENT_PRIORITY, bookings.bookingSource,
           ),
+          growthOrder(waMessages.messageType, specialists.trustedReviewsTotal),
           sql`COALESCE(${waMessages.deadline}, '2099-01-01'::timestamp) ASC`,
           asc(waMessages.id),
         )
@@ -2249,6 +2255,7 @@ async function hasReadyClientMessage(): Promise<boolean> {
     .where(and(
       eq(waMessages.status, "queued"),
       reviewRequestCandidateSql(waMessages.messageType),
+      withinSpecialistLimit(waMessages.messageType,waMessages.specialistId),
       sql`${waMessages.scheduledAt} <= NOW()`,
     ))
     .limit(1);
