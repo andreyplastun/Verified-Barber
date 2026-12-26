@@ -234,6 +234,7 @@ export default function LoginPage() {
               <button type="button" className="underline text-foreground" onClick={resetToPhone} data-testid="button-change-phone">
                 изменить
               </button>
+              <span className="block mt-1" data-testid="text-code-delay">Сообщение обычно приходит за 20–30 секунд</span>
             </p>
             <div className="flex justify-center" data-clarity-mask="true">
               <InputOTP
