@@ -36,7 +36,10 @@ test('only app opens define unique browsers; split profile and booking traffic, 
       ('magic_link_opened',NULL,'Safari',NULL,1,1),('magic_link_opened',NULL,'Googlebot',NULL,1,2);
       UPDATE analytics_events SET source=CASE WHEN anon_id='a' THEN 'whatsapp' ELSE 'booking_url' END WHERE event_type='booking_click';
       INSERT INTO analytics_events VALUES ('booking_click',NULL,'Googlebot',NULL,1,NULL,'booking_url'),
-        ('booking_click',NULL,'Safari',NULL,1,NULL,'whatsapp')`);
+        ('booking_click',NULL,'Safari',NULL,1,NULL,'whatsapp');
+      INSERT INTO analytics_events(event_type,user_agent) VALUES ('post_review_view','Safari'),
+        ('post_review_view','Googlebot'),('post_review_browse','Safari'),('post_review_rebook','Safari'),
+        ('post_review_share','Safari'),('post_review_install','Safari')`);
     const {
       rows: [r],
     } = await drizzle(pool).execute(trafficStats(sql`true`, sql`true`));
@@ -55,6 +58,7 @@ test('only app opens define unique browsers; split profile and booking traffic, 
       [2, 1, 1, 1, 1, 1, 1, 1, 1],
     );
     assert.deepEqual([r.site_whatsapp,r.site_online,r.link_whatsapp,r.link_online,r.all_whatsapp,r.all_online].map(Number), [1,0,0,1,2,1]);
+    assert.deepEqual([r.post_review_view, r.post_review_browse, r.post_review_rebook, r.post_review_share, r.post_review_install].map(Number), [1,1,1,1,1]);
     assert.deepEqual(r.top_profiles, [{ id: 1, name: 'Test', count: 1 }]);
   } finally {
     await pool.end();

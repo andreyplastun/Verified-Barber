@@ -22,6 +22,7 @@ interface BookingButtonProps {
   };
   variant?: "default" | "feed" | "profile";
   className?: string;
+  afterReview?: { label: string; style: string; onClick: () => void };
 }
 
 const WA_TEXT = "Здравствуйте! Нашёл(а) ваш профиль на Rateus. Хочу записаться.";
@@ -63,7 +64,7 @@ function resolveChannel(s: BookingButtonProps["specialist"]): {
   return null;
 }
 
-export function BookingButton({ specialist, variant = "default", className = "" }: BookingButtonProps) {
+export function BookingButton({ specialist, variant = "default", className = "", afterReview }: BookingButtonProps) {
   const [open, setOpen] = useState(false);
   const inApp = specialist.canBookInApp || !!(
     (specialist.altegioCompanyId && specialist.altegioStaffId) ||
@@ -76,9 +77,13 @@ export function BookingButton({ specialist, variant = "default", className = "" 
   const { href, label, channel, Icon } = resolved;
   const testId = `button-book-${inApp ? "rateus" : channel}-${specialist.id}`;
 
+  const trackClick = () => {
+    afterReview?.onClick();
+    trackEvent("booking_click", { specialistId: specialist.id, source: channel });
+  };
   const handleClick = async (e: React.MouseEvent) => {
     e.stopPropagation();
-    trackEvent("booking_click", { specialistId: specialist.id, source: channel });
+    trackClick();
     if (variant === "profile" && channel === "whatsapp") {
       e.preventDefault();
       const popup = window.open("about:blank", "_blank");
@@ -107,10 +112,10 @@ export function BookingButton({ specialist, variant = "default", className = "" 
   };
 
   const feed = variant === "feed";
-  const style = `inline-flex max-w-full items-center justify-center gap-2 rounded-xl bg-[#374151] font-semibold text-white whitespace-nowrap transition-colors hover:bg-[#273142] active:bg-gray-900 focus-visible:outline-offset-2 ${
+  const style = afterReview?.style ?? `inline-flex max-w-full items-center justify-center gap-2 rounded-xl bg-[#374151] font-semibold text-white whitespace-nowrap transition-colors hover:bg-[#273142] active:bg-gray-900 focus-visible:outline-offset-2 ${
     feed ? "h-10 w-[184px] text-sm" : "h-11 w-[200px] text-[15px]"
   }`;
-  const content = channel === "whatsapp" ? (
+  const content = afterReview ? <><Icon size={17} className="shrink-0" aria-hidden />{afterReview.label}</> : channel === "whatsapp" ? (
     <><FaWhatsapp aria-hidden size={19} color="#4ade80" />Записаться</>
   ) : (
     <><Icon aria-hidden size={16} />{label}</>
@@ -119,13 +124,13 @@ export function BookingButton({ specialist, variant = "default", className = "" 
     <div className={`flex justify-center ${feed ? "mt-3" : ""} ${className}`}>
       {inApp ? (
         <button type="button" className={style} data-testid={testId} aria-haspopup="dialog"
-          onClick={e => { e.stopPropagation(); setOpen(true); }}>
+          onClick={e => { e.stopPropagation(); if (afterReview) trackClick(); setOpen(true); }}>
           {content}
         </button>
       ) : (
         <a href={variant === "profile" && channel === "whatsapp" ? "#" : href}
           target={channel === "phone" ? undefined : "_blank"} rel="noopener noreferrer"
-          aria-label={label} onClick={handleClick} onPointerDown={e => e.stopPropagation()}
+          aria-label={afterReview?.label ?? label} onClick={handleClick} onPointerDown={e => e.stopPropagation()}
           className={style} data-testid={testId}>
           {content}
         </a>

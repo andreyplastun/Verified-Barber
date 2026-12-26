@@ -114,6 +114,7 @@ export default function AdminDashboard() {
     registrations: { total: number; specialist: number; client: number };
     profileViews: number;
     bookingClicks: number;
+    postReview: Record<string, number>;
     bookingChannels: Record<"site" | "link" | "all", { whatsapp: number; online: number }>;
     profileEdits: number;
     reviews: number;
@@ -795,6 +796,24 @@ export default function AdminDashboard() {
                     </div>
                   </section>
                 ))}
+                {stats.postReview && (
+                  <Card><CardContent className="p-3 space-y-2 text-sm">
+                    <h3 className="font-semibold">Экран после отзыва</h3>
+                    {Object.entries({
+                      post_review_view: "Показов экрана",
+                      post_review_rebook: "Записаться снова",
+                      post_review_browse: "Другие мастера",
+                      post_review_share: "Поделиться Rateus",
+                      post_review_install: "На главный экран",
+                    }).map(([key, label]) => (
+                      <div className="flex justify-between gap-3" key={key}>
+                        <span className="text-muted-foreground">{label}</span>
+                        <span className="font-semibold tabular-nums" data-testid={`stat-${key}`}>{stats.postReview[key]}</span>
+                      </div>
+                    ))}
+                    <p className="text-xs text-muted-foreground">По кнопкам считаются нажатия, а не завершённые действия.</p>
+                  </CardContent></Card>
+                )}
                 {(stats.unknown.views > 0 || stats.unknown.clicks > 0) && (
                   <p className="text-xs text-muted-foreground">Без данных об источнике: открытий профилей — {stats.unknown.views}, попыток записаться — {stats.unknown.clicks}. В блоки трафика не включены.</p>
                 )}

@@ -73,9 +73,12 @@ export default function SpecialistList({ initialBarberCity }: { initialBarberCit
   const [userCoords, setUserCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [geoStatus, setGeoStatus] = useState<GeoStatus>('idle');
   const [ratingFilter, setRatingFilter] = useState<RatingFilter>('all');
-  const [categoryFilter, setCategoryFilter] = useState<string>(initialBarberCity ? 'barber' : 'all');
+  const params = useMemo(() => new URLSearchParams(window.location.search), []);
+  const requestedCategory = params.get('category') || '';
+  const [categoryFilter, setCategoryFilter] = useState<string>(initialBarberCity ? 'barber' :
+    Object.hasOwn(categoryLabels, requestedCategory) ? requestedCategory : 'all');
   const [countryFilter, setCountryFilter] = useState<string>('all');
-  const [cityFilter, setCityFilter] = useState<string>(initialBarberCity ?? 'all');
+  const [cityFilter, setCityFilter] = useState<string>(initialBarberCity || params.get('city') || 'all');
   const [districtFilter, setDistrictFilter] = useState<string>('all');
   const [search, setSearch] = useState('');
   
@@ -119,10 +122,11 @@ export default function SpecialistList({ initialBarberCity }: { initialBarberCit
     scrollRestored.current = true;
   }, [isLoading, loadingCity, specialists]);
 
+  const excluded = window.history.state?.excludeReviewed;
   const filteredAndSortedSpecialists = useMemo(() => {
     if (!specialists) return [];
     
-    let result = [...specialists];
+    let result = excluded ? specialists.filter(s => s.id !== excluded) : [...specialists];
     
     // Apply category filter
     if (categoryFilter !== 'all') {
@@ -170,7 +174,7 @@ export default function SpecialistList({ initialBarberCity }: { initialBarberCit
     }
     
     return result;
-  }, [specialists, sortBy, ratingFilter, categoryFilter, countryFilter, cityFilter, districtFilter, geoStatus, userCoords, search]);
+  }, [specialists, excluded, sortBy, ratingFilter, categoryFilter, countryFilter, cityFilter, districtFilter, geoStatus, userCoords, search]);
 
   const handleGeoSort = () => {
     if (geoStatus === 'active') {

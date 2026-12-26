@@ -1,3 +1,4 @@
+import { postReviewEvents } from "../shared/post-review";
 import { sql, type SQL } from 'drizzle-orm';
 
 export const botPattern = 'bot|crawl|spider|slurp|facebookexternalhit|meta-externalagent|meta-webindexer|headless|lighthouse|^whatsapp/|vkshare';
@@ -19,6 +20,7 @@ export function trafficStats(eventsPeriod: SQL, submittedPeriod: SQL) {
     (SELECT count(DISTINCT nullif(trim(anon_id),'')) FROM opens) AS unique_visitors,
     (SELECT count(DISTINCT user_agent) FROM opens) AS ua_uniques,
     count(*) AS total,
+    ${sql.join(postReviewEvents.map(key => sql`count(*) FILTER (WHERE event_type=${key}) AS ${sql.identifier(key)}`),sql`, `)},
     count(*) FILTER (WHERE event_type='profile_view' AND entry='website') AS views,
     count(*) FILTER (WHERE event_type='booking_click' AND entry='website') AS clicks,
     count(*) FILTER (WHERE event_type='magic_link_opened') AS wa_opens,

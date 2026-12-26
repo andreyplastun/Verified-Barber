@@ -1,3 +1,4 @@
+import { postReviewEvents } from "../shared/post-review";
 import { botPattern as BOT_UA_SQL, trafficStats } from "./admin-traffic";
 import { adminEmail } from './admin-score-alert';
 import { handleScoreReply, listLowScores } from './wa-score-replies';
@@ -76,6 +77,16 @@ import {
   almatyDateOnly,
   almatyDateOnlyToNoon,
 } from "./visit-confirmation-policy";
+
+function postReviewOptions(s: import('../shared/schema').Specialist) {
+  const active = s.isActive && s.status === 'active';
+  return {
+    city: s.city, category: s.category,
+    canBookInApp: active && !!((s.altegioCompanyId && s.altegioStaffId) || (s.bookingLocationId && s.bookingStaffId)),
+    bookingUrl: active && /^https:\/\//i.test(s.bookingUrl?.trim() ?? '') ? s.bookingUrl?.trim() : null,
+    whatsapp: active ? s.whatsapp?.trim() || s.phone?.trim() || null : null,
+  };
+}
 
 const REVIEW_BASE_URL = 'https://www.rateus.kz';
 const ENQUIRY_REQUEST_HASH_SECRET =
@@ -2344,6 +2355,7 @@ export async function registerRoutes(
         specialistId: link.specialistId,
         specialistName: specialist.name,
         specialistImageUrl: specialist.imageUrl || null,
+        postReview: postReviewOptions(specialist),
         customerName: booking.customerName,
         isPhoneOnly: !link.userId && !!link.customerPhone,
         tipsEnabled: specialist.tipsEnabled || false,
@@ -2506,6 +2518,7 @@ export async function registerRoutes(
       // Validate eventType is one of allowed values
       const allowedEventTypes = [
         'app_open',
+        ...postReviewEvents,
         'magic_link_opened',
         'review_screen_loaded',
         'profile_view',
@@ -2560,7 +2573,7 @@ export async function registerRoutes(
       }
       
       const entry = req.body.trafficEntry;
-      const traffic = ['app_open','profile_view','booking_click','magic_link_opened','review_screen_loaded'].includes(eventType);
+      const traffic = [...postReviewEvents,'app_open','profile_view','booking_click','magic_link_opened','review_screen_loaded'].includes(eventType);
       await storage.trackAnalyticsEvent({
         eventType,
         metadata: traffic && (entry === 'website' || entry === 'review_link')
@@ -2631,6 +2644,7 @@ export async function registerRoutes(
         specialistId: link.specialistId,
         specialistName: specialist.name,
         specialistImageUrl: specialist.imageUrl || null,
+        postReview: postReviewOptions(specialist),
         customerName: booking.customerName,
         isPhoneOnly: !link.userId && !!link.customerPhone,
         tipsEnabled: specialist.tipsEnabled || false,
@@ -5696,6 +5710,7 @@ ${magicLink}`;
         },
         profileViews: Number(vrow.views),
         bookingClicks: Number(vrow.clicks),
+        postReview: Object.fromEntries(postReviewEvents.map(key => [key, Number(vrow[key])])),
         bookingChannels: {
           site: { whatsapp: Number(vrow.site_whatsapp), online: Number(vrow.site_online) },
           link: { whatsapp: Number(vrow.link_whatsapp), online: Number(vrow.link_online) },

@@ -1,3 +1,4 @@
+import { postReviewEvents } from "../../../shared/post-review";
 import { classifyEntry } from './clarity-entry';
 
 // Capture the entry before auth or SPA navigation can change the URL.
@@ -52,7 +53,7 @@ export function getAnonId(): string | undefined {
 }
 
 export function trackEvent(eventType: string, payload: AnalyticsPayload = {}) {
-  const traffic = ['app_open','profile_view','booking_click','magic_link_opened','review_screen_loaded'].includes(eventType);
+  const traffic = [...postReviewEvents,'app_open','profile_view','booking_click','magic_link_opened','review_screen_loaded'].includes(eventType);
   if (traffic && !allowed) {
     if (allowed === undefined && pending.length < 32) pending.push(() => trackEvent(eventType, payload));
     return;

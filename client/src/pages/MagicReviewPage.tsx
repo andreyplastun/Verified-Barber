@@ -1,3 +1,4 @@
+import { PostReviewActions, type ReviewOptions } from "@/components/PostReviewActions";
 import { trackEvent as trackAnalytics } from "@/lib/analytics";
 import { useState, useEffect, useRef, useMemo } from "react";
 import { useLocation, useRoute, Link } from "wouter";
@@ -35,7 +36,7 @@ const t = {
     anonLabel: "Показывать отзыв анонимно",
     anonTooltip: "Специалист увидит отзыв, но без вашего имени",
     successTitle: "Спасибо за отзыв!",
-    successText: (name: string) => `Ваш отзыв о барбере ${name} опубликован.`,
+    successText: `Вы помогаете другим клиентам выбирать хороших мастеров.`,
     viewProfile: "Посмотреть профиль",
     tipsTitle: "Хотите оставить чаевые?",
     tipsDescription: "Это необязательно. Деньги поступят напрямую специалисту через Kaspi.",
@@ -102,7 +103,7 @@ const t = {
     anonLabel: "Пікірді анонимді түрде көрсету",
     anonTooltip: "Маман пікірді көреді, бірақ сіздің атыңызсыз",
     successTitle: "Пікіріңіз үшін рақмет!",
-    successText: (name: string) => `${name} барбер туралы пікіріңіз жарияланды.`,
+    successText: `Сіз басқа клиенттерге жақсы шебер таңдауға көмектесесіз.`,
     viewProfile: "Профильді көру",
     tipsTitle: "Шайпұл қалдырғыңыз келе ме?",
     tipsDescription: "Бұл міндетті емес. Ақша тікелей маманға Kaspi арқылы түседі.",
@@ -189,6 +190,7 @@ function toDativeCase(name: string): string {
 
 interface MagicLinkData {
   valid: boolean;
+  postReview?: ReviewOptions;
   token?: string;
   magicLinkId: number;
   userId: string | null;
@@ -219,6 +221,7 @@ export default function MagicReviewPage() {
   const lang = useMemo(getLangFromUrl, []);
   const L = t[lang];
 
+  const [submittedRating, setSubmittedRating] = useState(0);
   const { data: linkData, isLoading, error } = useQuery<MagicLinkData>({
     queryKey: isShortLink ? ['/api/review', slug, code] : ['/api/magic-link', token],
     queryFn: async () => {
@@ -230,7 +233,7 @@ export default function MagicReviewPage() {
       }
       return data;
     },
-    enabled: isShortLink ? !!(slug && code) : !!token,
+    enabled: !submittedRating && (isShortLink ? !!(slug && code) : !!token),
     retry: false,
   });
 
@@ -351,7 +354,8 @@ export default function MagicReviewPage() {
       if (!res.ok) throw new Error(result.message);
       return result;
     },
-    onSuccess: (result) => {
+    onSuccess: (result, submitted) => {
+      setSubmittedRating(submitted.rating);
       queryClient.invalidateQueries({ queryKey: ['/api/reviews'] });
       queryClient.invalidateQueries({ queryKey: ['/api/specialists'] });
       
@@ -449,7 +453,7 @@ export default function MagicReviewPage() {
   if (showThankYouScreen) {
     return (
       <div className="min-h-screen bg-background p-6 flex flex-col items-center justify-center text-center">
-        <SlideUp>
+        <SlideUp className="w-full max-w-sm">
           <div className="w-16 h-16 bg-green-100 dark:bg-green-900/30 rounded-full flex items-center justify-center mb-6 mx-auto">
             <Heart className="w-8 h-8 text-green-600" />
           </div>
@@ -457,13 +461,7 @@ export default function MagicReviewPage() {
           <p className="text-muted-foreground mb-8 max-w-xs mx-auto">
             {L.thanksText}
           </p>
-          <button 
-            onClick={() => setLocation(`/specialist/${linkData?.specialistId}`)}
-            className="px-6 py-3 bg-primary text-primary-foreground rounded-xl font-medium hover:opacity-90 transition-opacity"
-            data-testid="button-return-after-tips"
-          >
-            {L.thanksReturn}
-          </button>
+        <PostReviewActions data={linkData} rating={submittedRating} lang={lang} dative={toDativeCase(linkData.specialistName)} />
         </SlideUp>
       </div>
     );
@@ -588,15 +586,9 @@ export default function MagicReviewPage() {
         </div>
         <h2 className="text-2xl font-bold mb-2">{L.successTitle}</h2>
         <p className="text-muted-foreground mb-8 max-w-xs mx-auto">
-          {isPrivate ? L.successPrivateText : L.successText(linkData?.specialistName || '')}
+          {isPrivate ? L.successPrivateText : L.successText}
         </p>
-        <button 
-          onClick={() => setLocation(`/specialist/${linkData?.specialistId}`)}
-          className="px-6 py-3 bg-primary text-primary-foreground rounded-xl font-medium hover:opacity-90 transition-opacity"
-          data-testid="button-view-specialist"
-        >
-          {L.viewProfile}
-        </button>
+        <PostReviewActions data={linkData} rating={submittedRating} lang={lang} dative={toDativeCase(linkData.specialistName)} />
       </div>
     );
   }
