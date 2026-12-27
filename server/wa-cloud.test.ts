@@ -144,7 +144,7 @@ test("safe errors, retry policy, credentials stop sending, rollback does not hit
   assert.equal(calls, 3);
   assert.equal(waProvider({}), "assistbot");
 });
-test("HTTP webhook raw signatures, dedup, delivery ordering, race, retention and unsupported queues", async () => {
+test("HTTP webhook raw signatures, dedup, delivery ordering, race, retention and unsupported queues", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "meta-fixture-"));
   const data = join(dir, "data"),
     sock = join(dir, "socket");
@@ -317,6 +317,113 @@ test("HTTP webhook raw signatures, dedup, delivery ordering, race, retention and
       assert.equal(
         (await pool.query("SELECT count(*) FROM wa_inbound")).rows[0].count,
         "1",
+      );
+      await t.test(
+        "owner gets only newly inserted texts after handling, even if POST fails",
+        { timeout: 3000 },
+        async () => {
+          await pool.query(`ALTER TABLE wa_messages ADD COLUMN customer_phone text,
+          ADD COLUMN customer_name text, ADD COLUMN specialist_name text,
+          ADD COLUMN created_at timestamp DEFAULT now()`);
+          await pool.query(
+            `INSERT INTO wa_messages(customer_phone,customer_name,specialist_name,message_type)
+          VALUES ($1,'Old','Old','primary'),('+' || $1,'Client','Barber','visit_confirmation')`,
+            [phone],
+          );
+          const delivered: RequestInit[] = [];
+          const handled: string[] = [];
+          let rejectPost!: (err: Error) => void;
+          const pending = new Promise<Response>((_, reject) => {
+            rejectPost = reject;
+          });
+          const errors: string[] = [];
+          const spy = t.mock.method(console, "error", (...args: unknown[]) => {
+            errors.push(args.join(" "));
+          });
+          const hook = registerMetaWebhook(
+            express(),
+            pool,
+            async ([message]) => {
+              handled.push(message.text);
+              await pool.query(
+                `INSERT INTO wa_messages(customer_phone,message_type) VALUES ($1,'autoreply')`,
+                [message.phone],
+              );
+            },
+            {
+              ...env,
+              WA_INBOUND_NOTIFY_URL: "https://example.invalid/fixture",
+            },
+            async (_, init) => {
+              delivered.push(init!);
+              return delivered.length === 1
+                ? pending
+                : new Response(null, { status: 204 });
+            },
+          );
+          const first = parseMeta(data, "123");
+          first.statuses = [];
+          first.messages[0].id = "new-text";
+          first.messages.push({
+            ...first.messages[1],
+            id: "reaction",
+            kind: "reaction",
+          });
+          await Promise.all([hook(first), hook(first)]);
+          // Even while the owner endpoint hangs, processing and deduplication finish.
+          assert.deepEqual(handled, ["СТОП"]);
+          await pool.query("SELECT 1");
+          assert.equal(delivered.length, 1);
+          assert.equal(delivered[0].method, "POST");
+          assert.ok(delivered[0].signal);
+          assert.deepEqual(JSON.parse(String(delivered[0].body)), {
+            phone,
+            text: "СТОП",
+            customerName: "Client",
+            specialistName: "Barber",
+            lastMessageType: "visit_confirmation",
+            isStop: true,
+          });
+          rejectPost(new Error("sensitive error"));
+          const next = {
+            ...first.messages[0],
+            phone: "70000000009",
+            text: "4/5",
+            id: "next-text",
+          };
+          await hook({ messages: [next], statuses: [] });
+          await hook(first);
+          await hook();
+          spy.mock.restore();
+          assert.deepEqual(handled, ["СТОП", "4/5"]);
+          assert.equal(delivered.length, 2);
+          assert.deepEqual(JSON.parse(String(delivered[1].body)), {
+            phone: next.phone,
+            text: "4/5",
+            customerName: null,
+            specialistName: null,
+            lastMessageType: null,
+            isStop: false,
+          });
+          assert.equal(errors.length, 1);
+          assert.doesNotMatch(errors[0], /sensitive|СТОП|fixture|700000/);
+          const disabled = registerMetaWebhook(
+            express(),
+            pool,
+            handle,
+            env,
+            async () => {
+              delivered.push({});
+              return new Response();
+            },
+          );
+          await disabled({
+            messages: [{ ...next, id: "disabled" }],
+            statuses: [],
+          });
+          await disabled();
+          assert.equal(delivered.length, 2);
+        },
       );
     } finally {
       server.close();

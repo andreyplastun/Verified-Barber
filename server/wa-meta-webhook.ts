@@ -3,6 +3,7 @@ import express, { type Express } from "express";
 import type { Pool } from "pg";
 import type { AssistBotMessage } from "./assistbot-payload";
 import { cloud, graphError, waProvider } from "./wa-cloud";
+import { isOptOutMessage } from "./wa-opt-out";
 
 export const metaSchema = `SET LOCAL lock_timeout='1500ms'; SET LOCAL statement_timeout='12s';
  CREATE TABLE IF NOT EXISTS wa_inbound (
@@ -133,14 +134,24 @@ export function parseMeta(input: any, phoneId: string) {
 
 // A callback may beat the HTTP response that stores the wamid. Hold just the
 // latest non-regressing status until the queue row is visible.
-export async function storeMeta(db: DB, events: ReturnType<typeof parseMeta>) {
-  for (const m of events.messages)
-    await db.query(
+export async function storeMeta(
+  db: DB,
+  events: ReturnType<typeof parseMeta>,
+  newTexts?: Map<string, string>,
+) {
+  for (const m of events.messages) {
+    const {
+      rows: [inserted],
+    } = await db.query(
       `INSERT INTO wa_inbound(phone,text,provider_message_id,received_at,kind,recipient,context_id,processed_at)
     SELECT $1,$2,$3,$4,$5,$6,$7,CASE WHEN nullif(trim($2),'') IS NULL THEN now() END
-    WHERE $4::timestamptz>now()-interval '90 days' ON CONFLICT(provider_message_id) DO NOTHING`,
+    WHERE $4::timestamptz>now()-interval '90 days' ON CONFLICT(provider_message_id) DO NOTHING
+    RETURNING provider_message_id, (now() AT TIME ZONE 'UTC')::text AS inserted_at`,
       [m.phone, m.text, m.id, m.at, m.kind, m.recipient, m.context],
     );
+    if (inserted && m.kind === "text" && m.text?.trim())
+      newTexts?.set(inserted.provider_message_id, inserted.inserted_at);
+  }
   for (const s of events.statuses)
     await db.query(
       `INSERT INTO wa_meta_status AS old(provider_message_id,status,happened_at,error_code)
@@ -151,7 +162,57 @@ export async function storeMeta(db: DB, events: ReturnType<typeof parseMeta>) {
     );
 }
 
-export async function flushMeta(db: DB, handle: Handler) {
+type Notifications = {
+  url: string;
+  transport: typeof fetch;
+  newTexts: Map<string, string>;
+};
+
+async function notifyOwner(
+  db: DB,
+  { url, transport }: Notifications,
+  phone: string,
+  text: string,
+  insertedAt: string,
+) {
+  try {
+    // Exclude any auto-reply just queued by the handler for this same message.
+    const {
+      rows: [last],
+    } = await db.query(
+      `SELECT customer_name, specialist_name, message_type FROM wa_messages
+       WHERE customer_phone IN ($1, '+' || $1) AND created_at <= $2::timestamp
+       ORDER BY created_at DESC, id DESC LIMIT 1`,
+      [phone, insertedAt],
+    );
+    const response = await transport(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      redirect: "error",
+      signal: AbortSignal.timeout(5000),
+      body: JSON.stringify({
+        phone,
+        text,
+        customerName: last?.customer_name || null,
+        specialistName: last?.specialist_name || null,
+        lastMessageType: last?.message_type || null,
+        isStop: isOptOutMessage(text),
+      }),
+    });
+    await response.body?.cancel();
+    if (!response.ok) throw new Error();
+  } catch {
+    console.error(
+      "[WA_META] Не удалось уведомить владельца о входящем сообщении",
+    );
+  }
+}
+
+export async function flushMeta(
+  db: DB,
+  handle: Handler,
+  notifications?: Notifications,
+) {
   const pending = await db.query(
     `SELECT * FROM wa_meta_status WHERE processed_at IS NULL AND queued_at > now()-interval '1 day' ORDER BY queued_at DESC LIMIT 100`,
   );
@@ -207,6 +268,11 @@ export async function flushMeta(db: DB, handle: Handler) {
         "UPDATE wa_inbound SET processed_at=now(),lease_until=NULL WHERE id=$1",
         [m.id],
       );
+      const insertedAt = notifications?.newTexts.get(m.provider_message_id);
+      if (notifications && insertedAt) {
+        notifications.newTexts.delete(m.provider_message_id);
+        void notifyOwner(db, notifications, m.phone, m.text, insertedAt);
+      }
     } catch {
       console.error("[WA_META] Ошибка обработки входящего сообщения");
     }
@@ -223,7 +289,12 @@ export function registerMetaWebhook(
   db: DB,
   handle: Handler,
   env = process.env,
+  transport: typeof fetch = fetch,
 ) {
+  const url = env.WA_INBOUND_NOTIFY_URL?.trim();
+  const notifications = url
+    ? { url, transport, newTexts: new Map<string, string>() }
+    : undefined;
   let work = Promise.resolve();
   const schedule = (events?: ReturnType<typeof parseMeta>) => {
     const size = events ? events.messages.length + events.statuses.length : 0;
@@ -232,7 +303,7 @@ export function registerMetaWebhook(
       .then(async () => {
         if (events) {
           try {
-            await storeMeta(db, events);
+            await storeMeta(db, events, notifications?.newTexts);
             pendingWrites -= size;
           } catch {
             // Retries are safe after partial writes: both inserts are idempotent.
@@ -246,7 +317,7 @@ export function registerMetaWebhook(
             return;
           }
         }
-        await flushMeta(db, handle);
+        await flushMeta(db, handle, notifications);
       })
       .catch(() => console.error("[WA_META] Не удалось обработать webhook"));
     return work;

@@ -1,3 +1,5 @@
+import { isOptOutMessage } from "./wa-opt-out";
+export { isOptOutMessage } from "./wa-opt-out";
 import { claimDueCloudReply, replyWindowOpen, usesOutboundSlot } from './wa-cloud-reply-policy';
 import { cloud, waProvider, CloudError, releaseCloudClaim, skipUnsupported } from './wa-cloud';
 import { isKazakhName, isNonDeclinable, toDative } from './wa-language';
@@ -608,39 +610,6 @@ export async function testAssistBotConnection(): Promise<{ success: boolean; sta
   } catch (e: any) {
     return { success: false, error: e.message, tokenLength: token.length };
   }
-}
-
-const OPT_OUT_KEYWORDS = [
-  "не присыл",
-  "не надо",
-  "отстан",
-  "не отвлека",
-  "хватит",
-  "навязыва",
-  "задолба",
-  "задрал",
-  "можно не присыл",
-  "не пишите",
-  "не пиши",
-  "удалите",
-  "удали мой",
-  "отпишите",
-  "отписк",
-  "не беспокой",
-  "достал",
-  "спам",
-  "stop",
-  "стоп",
-  "назойлив",
-  "надоел",
-  "перестан",
-  "больше не",
-  "мешает",
-];
-
-export function isOptOutMessage(text: string): boolean {
-  const lower = text.toLowerCase();
-  return OPT_OUT_KEYWORDS.some(kw => lower.includes(kw));
 }
 
 export async function handleIncomingMessage(
