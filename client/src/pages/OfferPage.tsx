@@ -74,7 +74,7 @@ export default function OfferPage() {
 
           <section className="space-y-4">
             <h2 className="text-xl font-semibold">7. Прекращение сотрудничества</h2>
-            <p>Специалист вправе запросить удаление своего профиля, направив запрос на support@rateus.kz.</p>
+            <p>Специалист вправе запросить удаление своего профиля, направив запрос на andreyplastun@gmail.com.</p>
             <p>Rateus вправе ограничить или удалить профиль специалиста в случае нарушения условий оферты, пользовательского соглашения или законодательства.</p>
           </section>
 
@@ -92,7 +92,7 @@ export default function OfferPage() {
 
           <section className="space-y-4">
             <h2 className="text-xl font-semibold">10. Контакты</h2>
-            <p>Email: <a href="mailto:support@rateus.kz" className="text-primary underline">support@rateus.kz</a></p>
+            <p>Email: <a href="mailto:andreyplastun@gmail.com" className="text-primary underline">andreyplastun@gmail.com</a></p>
             <p>Сайт: <a href="https://rateus.kz" className="text-primary underline">rateus.kz</a></p>
           </section>
         </div>

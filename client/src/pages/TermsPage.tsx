@@ -136,7 +136,7 @@ export default function TermsPage() {
 
           <section className="space-y-4">
             <h2 className="text-xl font-semibold">12. Контакты</h2>
-            <p>Email: <a href="mailto:support@rateus.kz" className="text-primary underline">support@rateus.kz</a></p>
+            <p>Email: <a href="mailto:andreyplastun@gmail.com" className="text-primary underline">andreyplastun@gmail.com</a></p>
             <p>Сайт: <a href="https://rateus.kz" className="text-primary underline">rateus.kz</a></p>
           </section>
         </div>

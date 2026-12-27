@@ -54,14 +54,44 @@ export default function PrivacyPage() {
           </section>
 
           <section className="space-y-4">
+            <h2 className="text-xl font-semibold">Сообщения в WhatsApp</h2>
+            <p>
+              Через WhatsApp Business Platform (Cloud API) компании Meta Platforms мы отправляем
+              просьбы оценить специалиста, запросы на подтверждение визита и коды входа.
+            </p>
+            <p>
+              Meta обрабатывает данные как поставщик услуги по доставке сообщений. У WhatsApp
+              действуют собственные{" "}
+              <a href="https://www.whatsapp.com/legal/business-data-processing-terms" className="text-primary underline">
+                условия обработки данных
+              </a>{" "}
+              и{" "}
+              <a href="https://www.whatsapp.com/legal/privacy-policy" className="text-primary underline">
+                политика конфиденциальности
+              </a>.
+            </p>
+            <p>
+              Мы обрабатываем номер телефона, имя, текст отправляемого сообщения, включая ссылку,
+              статусы доставки и входящие ответы клиента, например оценку или слово СТОП.
+              Входящие сообщения мы храним 90 дней, после чего они автоматически удаляются.
+            </p>
+            <p>
+              Чтобы отказаться от сообщений, ответьте СТОП на любое наше сообщение в WhatsApp.
+              После этого мы больше не отправляем сообщения на этот номер.
+            </p>
+          </section>
+
+          <section className="space-y-4">
             <h2 className="text-xl font-semibold">Передача данных третьим лицам</h2>
             <p>
-              Rateus не продаёт и не передаёт персональные данные третьим лицам.
+              Rateus не продаёт персональные данные. Из сторонних поставщиков данные обрабатывают
+              только те, чьи услуги необходимы для работы сервиса:
             </p>
-            <p>
-              Данные используются только в рамках работы сервиса и технических интеграций 
-              (включая Altegio и сервисы уведомлений).
-            </p>
+            <ul className="list-disc pl-6 space-y-2">
+              <li>Meta — доставляет сообщения в WhatsApp</li>
+              <li>Altegio — система онлайн-записи барбершопа, из которой мы получаем данные о визитах</li>
+              <li>поставщики хостинга и базы данных — обеспечивают работу сервиса и хранение данных</li>
+            </ul>
           </section>
 
           <section className="space-y-4">
@@ -73,6 +103,20 @@ export default function PrivacyPage() {
           </section>
 
           <section className="space-y-4">
+            <h2 className="text-xl font-semibold">Удаление данных</h2>
+            <p>
+              Чтобы удалить свои персональные данные, напишите на{" "}
+              <a href="mailto:andreyplastun@gmail.com" className="text-primary underline">andreyplastun@gmail.com</a>.
+              Укажите в письме номер телефона и имя, которые вы указали при визите.
+              Мы рассмотрим запрос и удалим ваши данные.
+            </p>
+            <p>
+              Если вы хотите только прекратить рассылку, ответьте СТОП в WhatsApp.
+              Для удаления данных нужно отправить запрос по электронной почте.
+            </p>
+          </section>
+
+          <section className="space-y-4">
             <h2 className="text-xl font-semibold">Контакты</h2>
             <p>
               По всем вопросам, связанным с обработкой данных и работой интеграции, 
@@ -80,8 +124,8 @@ export default function PrivacyPage() {
             </p>
             <p className="flex items-center gap-2">
               <Mail className="h-4 w-4 text-muted-foreground" />
-              <a href="mailto:support@rateus.kz" className="text-primary hover:underline font-medium">
-                support@rateus.kz
+              <a href="mailto:andreyplastun@gmail.com" className="text-primary hover:underline font-medium">
+                andreyplastun@gmail.com
               </a>
             </p>
           </section>
