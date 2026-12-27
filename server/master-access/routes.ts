@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { AccessError, MasterAccess, SPECIALIST_CITIES } from "./service";
 import { categoryLabels } from "../../shared/schema";
 const request = z.object({
+  lang: z.enum(["kk","kz","ru"]).optional(),
   purpose: z.enum(["claim", "login"]),
   phone: z.string().min(1).max(50),
   specialistId: z.number().int().positive().max(2147483647).optional(),
@@ -91,6 +92,7 @@ export function masterAccessRoutes(app: Express, service: MasterAccess) {
         v.anonId ?? randomUUID(),
         r.ip ?? "unknown",
         { utm: v.attribution ?? {}, placement: v.placement },
+        v.lang,
       );
     }),
   );

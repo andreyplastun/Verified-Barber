@@ -1,3 +1,4 @@
+import { cloud,waProvider } from '../wa-cloud';
 import { randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import type { PoolClient } from "pg";
@@ -8,6 +9,7 @@ export interface Providers {
     phone: string,
     code: string,
     requestId: string,
+    lang?: "ru" | "kk",
   ): Promise<{ id: string | null; status: number }>;
   existingOwner?(
     tx: PoolClient,
@@ -25,9 +27,14 @@ export interface Providers {
   ): Promise<{ access_token: string; refresh_token: string }>;
 }
 export const providers: Providers = {
-  async sendCode(phone, code, requestId) {
+  async sendCode(phone, code, requestId, lang="ru") {
     if (process.env.NODE_ENV !== "production")
       throw Error("WhatsApp отключён в тестовой среде");
+    if (cloud.blocked()) throw Error('Канал временно недоступен');
+    if (waProvider()==='cloud') {
+      if (!(await reserveOtpSlot(requestId, phone))) throw Error('Канал временно недоступен');
+      return cloud.send(phone, { type:'login_code', code, lang });
+    }
     const token = await getAssistBotToken();
     if (!token) throw Error("WhatsApp не настроен");
     if (!(await reserveOtpSlot(requestId, phone)))

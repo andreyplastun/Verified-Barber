@@ -1,3 +1,5 @@
+import { waProvider } from './wa-cloud';
+import { providerHealth } from './wa-meta-webhook';
 import { ensureSpecialistLimits, limitKey, limitPrefix, validWeeklyLimit } from "./wa-specialist-limits";
 import { postReviewEvents } from "../shared/post-review";
 import { botPattern as BOT_UA_SQL, trafficStats } from "./admin-traffic";
@@ -62,7 +64,7 @@ import { createHmac, randomBytes } from "crypto";
 import { authenticateAssistBot, webhookUrlKey } from "./assistbot-webhook-auth";
 import { getAssistBotDiagnostics, recordAssistBotDiagnostic } from "./assistbot-diagnostics";
 import { enqueueAutoReply, handleAutoReply, isSpecialistPhone } from './wa-autoreply';
-import { parseAssistBotPayload } from "./assistbot-payload";
+import { parseAssistBotPayload, type AssistBotMessage } from "./assistbot-payload";
 import { requireAuthenticatedAdminUserId } from "./admin-enquiry-security";
 import {
   AssistbotConnectionError,
@@ -547,6 +549,54 @@ async function checkAndAutoActivateSpecialist(specialistId: number): Promise<voi
 }
 
 const BOT_UA_RE = new RegExp(BOT_UA_SQL, 'i');
+
+export async function processWaIncoming(messages: AssistBotMessage[], assistBotConfig: {connectedPhone:string;instanceId:string}) {
+  let processed = 0;
+  let optedOut = false;
+  let confirmed = false;
+  let enquiriesStarted = 0;
+  for (const message of messages) {
+    if (message.direction !== "incoming" || !message.phone) continue;
+    const enquiry = await bindWhatsappEnquiryFromIncoming(
+      message.phone,
+      message.text,
+      message.id,
+      assistBotConfig.connectedPhone,
+      message.recipientPhone,
+      assistBotConfig.instanceId,
+      message.instanceId,
+    );
+    if (enquiry.decision === "started") enquiriesStarted++;
+    if (enquiry.decision === "started" || enquiry.decision === "duplicate") {
+      processed++;
+      continue;
+    }
+    const result = await handleIncomingMessage(message.phone, message.text, {
+      allowSpecialistVisitConfirmation: true,
+    });
+    processed++;
+    optedOut ||= result.optedOut;
+    confirmed ||= result.specialistVisitDecision === "confirmed";
+    if (waProvider()==='cloud' && (!message.receivedAt || Date.now()-message.receivedAt >= 86400000)) continue;
+    if (!result.optedOut && result.specialistVisitDecision === "ignored" &&
+        enquiry.decision === "ignored" && enquiry.reason === "no_enquiry_code" &&
+        !(assistBotConfig.instanceId && message.instanceId && assistBotConfig.instanceId !== message.instanceId) &&
+        !(assistBotConfig.connectedPhone && message.recipientPhone &&
+          normalizePhone(message.recipientPhone)?.slice(1) !== assistBotConfig.connectedPhone)) {
+      await handleAutoReply(message, process.env.WA_AUTOREPLY_ENABLED === "true", {
+        score: (phone, lang, enabled) => handleScoreReply(pool, phone, message.text, enabled, lang,
+          toDative, wakeQueue, message.receivedAt),
+        isSpecialist: phone => isSpecialistPhone(pool, phone),
+        enqueue: async (phone, lang) => {
+          const queued = await enqueueAutoReply(pool, phone, lang);
+          if (queued) wakeQueue();
+          return queued;
+        },
+      });
+    }
+  }
+  return {ok:true, processed, optedOut, enquiriesStarted, specialistVisitDecision: confirmed ? 'confirmed' : 'ignored'};
+}
 
 export async function registerRoutes(
   httpServer: Server,
@@ -3048,7 +3098,7 @@ ${magicLink}`;
 
       let waSent = false;
       const customerPhone = booking.customerPhone || booking.normalizedPhone || null;
-      console.log(`[KASPI_PAYMENT] booking=${bookingId} customerPhone="${booking.customerPhone}" normalizedPhone="${booking.normalizedPhone}" resolvedPhone="${customerPhone}"`);
+      console.log(`[KASPI_PAYMENT] booking=${bookingId} phone=***${customerPhone?.slice(-4) || ""}`);
       if (customerPhone) {
         const specialistDative = toDativeCase(specialist.name);
         const clientGreeting = booking.customerName ? `${booking.customerName}, спасибо за визит к ${specialistDative}!` : `Спасибо за визит к ${specialistDative}!`;
@@ -3062,7 +3112,7 @@ ${magicLink}`;
         console.log(`[KASPI_PAYMENT] booking=${bookingId} NO_PHONE — payment info NOT sent via WA`);
       }
 
-      console.log(`[KASPI_PAYMENT] booking=${bookingId} status=payment_requested price=${price} kaspiPhone=${formattedKaspiPhone} waSent=${waSent} userId=${userId}`);
+      console.log(`[KASPI_PAYMENT] booking=${bookingId} status=payment_requested price=${price} kaspiPhone=***${formattedKaspiPhone.slice(-4)} waSent=${waSent} userId=${userId}`);
 
       res.json({ booking: updated, waSent });
     } catch (err: any) {
@@ -5072,6 +5122,7 @@ ${magicLink}`;
   // ---------------------
   // ASSISTBOT DELIVERY WEBHOOK
   app.post("/api/webhooks/assistbot-delivery", async (req, res) => {
+    if (waProvider() !== 'assistbot') return res.json({ok:true,processed:0});
     try {
       const body = req.body || {};
       const cbId = String(body.id || body.message_id || body.uid || body?.data?.id || "");
@@ -5146,6 +5197,7 @@ ${magicLink}`;
   });
 
   app.post("/api/webhooks/assistbot-incoming", async (req, res) => {
+    if (waProvider() !== 'assistbot') return res.json({ok:true,processed:0});
     try {
       const allowSpecialistVisitConfirmation = authenticateAssistBot(
         process.env.ASSISTBOT_INCOMING_SECRET,
@@ -5159,57 +5211,7 @@ ${magicLink}`;
         res.json({ ok: true, processed: 0, reason: "authentication_required" });
         return;
       }
-      let processed = 0;
-      let optedOut = false;
-      let confirmed = false;
-      let enquiriesStarted = 0;
-      const assistBotConfig = await getAssistBotIncomingConfig();
-      for (const message of parsed.messages) {
-        if (message.direction !== "incoming" || !message.phone) continue;
-        const enquiry = await bindWhatsappEnquiryFromIncoming(
-          message.phone,
-          message.text,
-          message.id,
-          assistBotConfig.connectedPhone,
-          message.recipientPhone,
-          assistBotConfig.instanceId,
-          message.instanceId,
-        );
-        if (enquiry.decision === "started") enquiriesStarted++;
-        if (enquiry.decision === "started" || enquiry.decision === "duplicate") {
-          processed++;
-          continue;
-        }
-        const result = await handleIncomingMessage(message.phone, message.text, {
-          allowSpecialistVisitConfirmation: true,
-        });
-        processed++;
-        optedOut ||= result.optedOut;
-        confirmed ||= result.specialistVisitDecision === "confirmed";
-        if (!result.optedOut && result.specialistVisitDecision === "ignored" &&
-            enquiry.decision === "ignored" && enquiry.reason === "no_enquiry_code" &&
-            !(assistBotConfig.instanceId && message.instanceId && assistBotConfig.instanceId !== message.instanceId) &&
-            !(assistBotConfig.connectedPhone && message.recipientPhone &&
-              normalizePhone(message.recipientPhone)?.slice(1) !== assistBotConfig.connectedPhone)) {
-          await handleAutoReply(message, process.env.WA_AUTOREPLY_ENABLED === "true", {
-            score: (phone, lang, enabled) => handleScoreReply(pool, phone, message.text, enabled, lang,
-              toDative, wakeQueue, message.receivedAt),
-            isSpecialist: phone => isSpecialistPhone(pool, phone),
-            enqueue: async (phone, lang) => {
-              const queued = await enqueueAutoReply(pool, phone, lang);
-              if (queued) wakeQueue();
-              return queued;
-            },
-          });
-        }
-      }
-      res.json({
-        ok: true,
-        processed,
-        optedOut,
-        enquiriesStarted,
-        specialistVisitDecision: confirmed ? "confirmed" : "ignored",
-      });
+      res.json(await processWaIncoming(parsed.messages, await getAssistBotIncomingConfig()));
     } catch (err: any) {
       console.error("[ASSISTBOT_INCOMING] Processing failed");
       res.json({ ok: true });
@@ -5680,7 +5682,7 @@ ${magicLink}`;
         nextScheduled: nextScheduled.rows,
         recentFailed: recentFailed.rows,
       };
-      res.json({ sentToday, sentTodayByType, sentYesterdayByType, deliveredTodayByType, deliveredYesterdayByType, failedDeliveryTodayByType, ...settings, queueStatus });
+      res.json({ sentToday, sentTodayByType, sentYesterdayByType, deliveredTodayByType, deliveredYesterdayByType, failedDeliveryTodayByType, ...settings, queueStatus, providerHealth: await providerHealth(pool) });
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }

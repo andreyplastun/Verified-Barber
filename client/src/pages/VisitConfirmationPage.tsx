@@ -1,3 +1,4 @@
+import { visitText } from "@/lib/visit-text";
 import { useMemo, useState } from "react";
 import { useRoute } from "wouter";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -45,7 +46,7 @@ async function getConfirmation(token: string): Promise<Confirmation> {
   const response = await fetch(`/api/visit-confirmations/${encodeURIComponent(token)}`);
   const body = await response.json().catch(() => ({}));
   if (!response.ok) {
-    const error = new Error(body?.message || "Не удалось загрузить подтверждение") as ApiError;
+    const error = new Error(body?.message || visitText("Не удалось загрузить подтверждение", "Растауды жүктеу мүмкін болмады")) as ApiError;
     error.status = response.status;
     throw error;
   }
@@ -60,19 +61,25 @@ async function respondToConfirmation(token: string, answer: ConfirmationAnswer):
   });
   const body = await response.json().catch(() => ({}));
   if (!response.ok) {
-    const error = new Error(body?.message || "Не удалось сохранить ответ") as ApiError;
+    const error = new Error(body?.message || visitText("Не удалось сохранить ответ", "Жауапты сақтау мүмкін болмады")) as ApiError;
     error.status = response.status;
     throw error;
   }
   return body;
 }
 
+function openReview(link: string) {
+  const url = new URL(link, window.location.href);
+  if (visitText('ru', 'kz') === 'kz') url.searchParams.set('lang', 'kz');
+  window.location.assign(url.href);
+}
+
 function formatAppointmentTime(value: string | null, dateOnly = false) {
-  if (!value) return "Дата визита пока не указана";
+  if (!value) return visitText("Дата визита пока не указана", "Визит күні әзірге көрсетілмеген");
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
   if (dateOnly) {
-    return new Intl.DateTimeFormat("ru-KZ", {
+    return new Intl.DateTimeFormat(visitText("ru-KZ", "kk-KZ"), {
       weekday: "long",
       day: "numeric",
       month: "long",
@@ -80,7 +87,7 @@ function formatAppointmentTime(value: string | null, dateOnly = false) {
       timeZone: "Asia/Almaty",
     }).format(date);
   }
-  return new Intl.DateTimeFormat("ru-KZ", {
+  return new Intl.DateTimeFormat(visitText("ru-KZ", "kk-KZ"), {
     weekday: "long",
     day: "numeric",
     month: "long",
@@ -162,7 +169,7 @@ function TerminalScreen({
           {text && <p className="mx-auto mt-4 max-w-[320px] text-[15px] leading-6 text-muted-foreground">{text}</p>}
           {action && <div className="mt-8">{action}</div>}
         </div>
-        <p className="mt-20 text-xs text-muted-foreground/70">Сервис подтверждения визитов Rateus</p>
+        <p className="mt-20 text-xs text-muted-foreground/70">{visitText("Сервис подтверждения визитов Rateus", "Rateus визитті растау қызметі")}</p>
       </div>
     </ScreenShell>
   );
@@ -191,7 +198,7 @@ export default function VisitConfirmationPage() {
     mutationFn: (answer) => respondToConfirmation(token, answer),
     onSuccess: (result, answer) => {
       if (answer.answer === "yes" && !result.manualPresence && result.reviewUrl) {
-        window.location.assign(result.reviewUrl);
+        openReview(result.reviewUrl);
         return;
       }
       setSubmitted(result);
@@ -214,11 +221,11 @@ export default function VisitConfirmationPage() {
       <TerminalScreen
         tone="error"
         icon={<AlertCircle className="h-7 w-7" />}
-        title={isInvalid ? "Ссылка не найдена" : "Не удалось открыть ссылку"}
+        title={isInvalid ? visitText("Ссылка не найдена", "Сілтеме табылмады") : visitText("Не удалось открыть ссылку", "Сілтемені ашу мүмкін болмады")}
         text={
           isInvalid
-            ? "Проверьте ссылку в сообщении WhatsApp. Возможно, она неполная или больше не существует."
-            : "Проверьте подключение к интернету и попробуйте ещё раз."
+            ? visitText("Проверьте ссылку в сообщении WhatsApp. Возможно, она неполная или больше не существует.", "WhatsApp хабарламасындағы сілтемені тексеріңіз. Ол толық емес немесе жарамсыз болуы мүмкін.")
+            : visitText("Проверьте подключение к интернету и попробуйте ещё раз.", "Интернет байланысын тексеріп, қайта көріңіз.")
         }
         action={
           !isInvalid ? (
@@ -228,7 +235,7 @@ export default function VisitConfirmationPage() {
               className="inline-flex h-12 items-center justify-center gap-2 rounded-xl border border-border bg-card px-5 text-sm font-semibold shadow-sm transition-transform hover:bg-muted active:scale-[0.98]"
               data-testid="button-retry-confirmation"
             >
-              <RefreshCw className="h-4 w-4" /> Попробовать ещё раз
+              <RefreshCw className="h-4 w-4" /> {visitText("Попробовать ещё раз", "Қайта көру")}
             </button>
           ) : undefined
         }
@@ -259,7 +266,7 @@ export default function VisitConfirmationPage() {
       <TerminalScreen
         tone="success"
         icon={<CheckCircle2 className="h-7 w-7" />}
-        title={already ? "Отзыв уже оставлен" : "Спасибо за отзыв!"}
+        title={already ? visitText("Отзыв уже оставлен", "Пікір қалдырылған") : visitText("Спасибо за отзыв!", "Пікіріңізге рақмет!")}
       />
     );
   }
@@ -269,11 +276,11 @@ export default function VisitConfirmationPage() {
       <TerminalScreen
         tone="quiet"
         icon={<Clock3 className="h-7 w-7" />}
-        title={confirmation.status === "expired" ? "Подтверждение устарело" : "Ссылка больше не действует"}
+        title={confirmation.status === "expired" ? visitText("Подтверждение устарело", "Растау мерзімі өтті") : visitText("Ссылка больше не действует", "Сілтеме енді жарамсыз")}
         text={
           confirmation.status === "expired"
-            ? "Срок действия этого подтверждения визита закончился."
-            : "Для этого визита уже создано другое подтверждение."
+            ? visitText("Срок действия этого подтверждения визита закончился.", "Бұл визитті растау мерзімі аяқталды.")
+            : visitText("Для этого визита уже создано другое подтверждение.", "Бұл визитке басқа растау жасалған.")
         }
       />
     );
@@ -284,17 +291,17 @@ export default function VisitConfirmationPage() {
       <TerminalScreen
         tone="success"
         icon={<CheckCircle2 className="h-7 w-7" />}
-        title="Визит подтверждён"
-        text={`Спасибо, что подтвердили визит к ${confirmation.specialistName}.`}
+        title={visitText("Визит подтверждён", "Визит расталды")}
+        text={visitText(`Спасибо, что подтвердили визит к ${confirmation.specialistName}.`, `${confirmation.specialistName} маманына барғаныңызды растағаныңызға рақмет.`)}
         action={
           confirmation.reviewUrl ? (
             <button
               type="button"
-              onClick={() => window.location.assign(confirmation.reviewUrl!)}
+              onClick={() => openReview(confirmation.reviewUrl!)}
               className="inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-primary px-6 text-sm font-semibold text-primary-foreground shadow-sm transition-transform hover:opacity-90 active:scale-[0.98]"
               data-testid="button-open-review"
             >
-              Оставить отзыв <ArrowRight className="h-4 w-4" />
+              {visitText("Оставить отзыв", "Пікір қалдыру")} <ArrowRight className="h-4 w-4" />
             </button>
           ) : undefined
         }
@@ -307,8 +314,8 @@ export default function VisitConfirmationPage() {
       <TerminalScreen
         tone="quiet"
         icon={<Check className="h-7 w-7" />}
-        title="Ответ сохранён"
-        text="Мы отметили, что визит не состоялся. Спасибо, что сообщили."
+        title={visitText("Ответ сохранён", "Жауап сақталды")}
+        text={visitText("Мы отметили, что визит не состоялся. Спасибо, что сообщили.", "Визит болмағанын белгіледік. Хабарлағаныңызға рақмет.")}
       />
     );
   }
@@ -319,12 +326,12 @@ export default function VisitConfirmationPage() {
       <TerminalScreen
         tone="success"
         icon={<CalendarDays className="h-7 w-7" />}
-        title={stillInService ? "Ответ сохранён" : "Новая дата сохранена"}
+        title={stillInService ? "Ответ сохранён" : visitText("Новая дата сохранена", "Жаңа күн сақталды")}
         text={confirmation.manualPresence
           ? stillInService
-            ? "Мы отметили, что услуга ещё продолжается. Если потребуется, вам придёт новое подтверждение."
-            : "Спасибо. Время визита обновлено. Если визит состоится, мы отправим новое подтверждение."
-          : `Новая дата визита: ${displayTime}. После этой даты мы отправим ещё одно подтверждение в WhatsApp.`}
+            ? visitText("Мы отметили, что услуга ещё продолжается. Если потребуется, вам придёт новое подтверждение.", "Қызмет әлі аяқталмағанын белгіледік. Қажет болса, жаңа растау жіберіледі.")
+            : visitText("Спасибо. Время визита обновлено. Если визит состоится, мы отправим новое подтверждение.", "Рақмет. Визит уақыты жаңартылды. Визит болса, жаңа растау жібереміз.")
+          : visitText(`Новая дата визита: ${displayTime}. После этой даты мы отправим ещё одно подтверждение в WhatsApp.`, `Визиттің жаңа күні: ${displayTime}. Осы күннен кейін WhatsApp арқылы тағы бір растау жібереміз.`)}
       />
     );
   }
@@ -334,8 +341,8 @@ export default function VisitConfirmationPage() {
       <TerminalScreen
         tone="quiet"
         icon={<Clock3 className="h-7 w-7" />}
-        title="Спасибо за ответ"
-        text="Мы отметили, что услуга ещё продолжается. Если потребуется, вам придёт новое подтверждение."
+        title={visitText("Спасибо за ответ", "Жауабыңызға рақмет")}
+        text={visitText("Мы отметили, что услуга ещё продолжается. Если потребуется, вам придёт новое подтверждение.", "Қызмет әлі аяқталмағанын белгіледік. Қажет болса, жаңа растау жіберіледі.")}
       />
     );
   }
@@ -347,12 +354,12 @@ export default function VisitConfirmationPage() {
       <div>
         <BrandMark />
         <div className="mt-12 text-center">
-          <p className="text-sm font-medium text-muted-foreground">{confirmation.manualPresence ? "Отзыв о визите" : "Подтверждение визита"}</p>
+          <p className="text-sm font-medium text-muted-foreground">{confirmation.manualPresence ? visitText("Отзыв о визите", "Визит туралы пікір") : visitText("Подтверждение визита", "Визитті растау")}</p>
           <h1 className="mt-3 font-display text-[30px] font-bold leading-[1.08] tracking-[-0.05em]">
-            {confirmation.manualPresence ? "Как прошёл визит?" : `Вы посетили ${confirmation.specialistName}?`}
+            {confirmation.manualPresence ? visitText("Как прошёл визит?", "Визит қалай өтті?") : visitText(`Вы посетили ${confirmation.specialistName}?`, `Сіз ${confirmation.specialistName} маманына бардыңыз ба?`)}
           </h1>
           <p className="mx-auto mt-4 max-w-[330px] text-[15px] leading-6 text-muted-foreground">
-            {confirmation.manualPresence ? "Выберите оценку. Комментарий и остальные детали можно добавить по желанию." : "Подтвердите информацию о визите, чтобы Rateus показывал только реальные отзывы."}
+            {confirmation.manualPresence ? visitText("Выберите оценку. Комментарий и остальные детали можно добавить по желанию.", "Баға беріңіз. Пікір мен басқа мәліметтерді қалауыңызша қоса аласыз.") : visitText("Подтвердите информацию о визите, чтобы Rateus показывал только реальные отзывы.", "Rateus тек шынайы пікірлерді көрсетуі үшін визит туралы ақпаратты растаңыз.")}
           </p>
         </div>
 
@@ -367,7 +374,7 @@ export default function VisitConfirmationPage() {
               />
             ) : null}
             <div className="min-w-0">
-              <p className="text-xs font-medium uppercase tracking-[0.12em] text-muted-foreground">Специалист</p>
+              <p className="text-xs font-medium uppercase tracking-[0.12em] text-muted-foreground">{visitText("Специалист", "Маман")}</p>
               <h2 className="mt-1 truncate font-display text-lg font-semibold">{confirmation.specialistName}</h2>
             </div>
           </div>
@@ -375,7 +382,7 @@ export default function VisitConfirmationPage() {
             <CalendarDays className="mt-0.5 h-5 w-5 shrink-0 text-accent-foreground" />
             <div>
               <p className="text-xs font-medium uppercase tracking-[0.12em] text-muted-foreground">
-                {confirmation.appointmentTimeIsDateOnly ? "Дата визита" : "Дата и время"}
+                {confirmation.appointmentTimeIsDateOnly ? visitText("Дата визита", "Визит күні") : visitText("Дата и время", "Күні мен уақыты")}
               </p>
               <p className="mt-1 text-[15px] font-semibold capitalize leading-6" data-testid="text-appointment-time">{displayTime}</p>
             </div>
@@ -391,7 +398,7 @@ export default function VisitConfirmationPage() {
         {respondMutation.isError && (
           <div className="mt-4 flex items-start gap-3 rounded-2xl border border-amber-500/25 bg-amber-500/8 p-4 text-sm leading-5 text-amber-800 dark:text-amber-300" role="alert" data-testid="text-response-error">
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-            <span>{respondMutation.error.message || "Ответ не сохранился. Попробуйте ещё раз."}</span>
+            <span>{visitText(respondMutation.error.message || "Ответ не сохранился. Попробуйте ещё раз.", "Жауап сақталмады. Қайта көріңіз.")}</span>
           </div>
         )}
 
@@ -405,7 +412,7 @@ export default function VisitConfirmationPage() {
             data-testid="button-confirm-yes"
           >
             {respondMutation.isPending && respondMutation.variables?.answer === "yes" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" strokeWidth={2.5} />}
-            Да, я был(а)
+            {visitText("Да, я был(а)", "Иә, бардым")}
           </button>}
           {confirmation.manualPresence && (
             <button
@@ -416,7 +423,7 @@ export default function VisitConfirmationPage() {
               data-testid="button-still-in-service"
             >
               {respondMutation.isPending && respondMutation.variables?.answer === "still_in_service" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Clock3 className="h-4 w-4" />}
-              Ещё на услуге
+              {visitText("Ещё на услуге", "Қызмет әлі аяқталған жоқ")}
             </button>
           )}
           <button
@@ -427,7 +434,7 @@ export default function VisitConfirmationPage() {
             data-testid="button-confirm-no"
           >
             {isResponding && respondMutation.variables?.answer === "no" ? <Loader2 className="h-4 w-4 animate-spin" /> : <X className="h-4 w-4" />}
-            Нет / отменено
+            {visitText("Нет / отменено", "Жоқ / бас тарттым")}
           </button>
           {(!confirmation.manualPresence || confirmation.canReschedule !== false) && (!showPostpone ? (
             <button
@@ -437,12 +444,12 @@ export default function VisitConfirmationPage() {
               className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl text-[14px] font-semibold text-muted-foreground hover:bg-muted"
               data-testid="button-confirm-postponed"
             >
-              <CalendarDays className="h-4 w-4" /> Визит перенесён
+              <CalendarDays className="h-4 w-4" /> {visitText("Визит перенесён", "Визит басқа күнге ауысты")}
             </button>
           ) : (
             <div className="rounded-2xl border border-border bg-card p-4">
               <label htmlFor="postponed-date" className="block text-sm font-semibold">
-                Новая дата визита
+                {visitText("Новая дата визита", "Визиттің жаңа күні")}
               </label>
               <input
                 id="postponed-date"
@@ -455,7 +462,7 @@ export default function VisitConfirmationPage() {
               />
               {confirmation.manualPresence && (
                 <>
-                  <label htmlFor="postponed-time" className="mt-3 block text-sm font-semibold">Новое время визита</label>
+                  <label htmlFor="postponed-time" className="mt-3 block text-sm font-semibold">{visitText("Новое время визита", "Визиттің жаңа уақыты")}</label>
                   <input
                     id="postponed-time"
                     type="time"
@@ -474,7 +481,7 @@ export default function VisitConfirmationPage() {
                     if (!Number.isNaN(next.getTime()) && next.getTime() > Date.now()) {
                       respondMutation.mutate({ answer: "postponed", appointmentTime: next.toISOString() });
                     } else {
-                      setLocationError("Укажите будущие дату и время визита.");
+                      setLocationError(visitText("Укажите будущие дату и время визита.", "Алдағы визиттің күні мен уақытын көрсетіңіз."));
                     }
                   } else {
                     respondMutation.mutate({ answer: "postponed", appointmentDate });
@@ -485,7 +492,7 @@ export default function VisitConfirmationPage() {
                 data-testid="button-save-postponed-date"
               >
                 {isResponding && respondMutation.variables?.answer === "postponed" && <Loader2 className="h-4 w-4 animate-spin" />}
-                Сохранить новую дату
+                {visitText("Сохранить новую дату", "Жаңа күнді сақтау")}
               </button>
             </div>
           ))}
@@ -493,7 +500,7 @@ export default function VisitConfirmationPage() {
         </SecondaryActions>}
         <div className="mt-7 flex items-center justify-center gap-2 text-xs text-muted-foreground">
           <ShieldCheck className="h-4 w-4 text-accent-foreground" />
-          <span>Ваш ответ защищён и нужен для точности отзывов</span>
+          <span>{visitText("Ваш ответ защищён и нужен для точности отзывов", "Жауабыңыз қорғалған және пікірлердің дәлдігі үшін қажет")}</span>
         </div>
       </div>
     </ScreenShell>
@@ -504,7 +511,7 @@ function SecondaryActions({ manual, children }: { manual: boolean; children: Rea
   if (!manual) return <>{children}</>;
   return (
     <details className="mt-6 rounded-2xl border border-border bg-card p-4">
-      <summary className="cursor-pointer text-sm font-semibold text-muted-foreground">Визит не состоялся или ещё продолжается?</summary>
+      <summary className="cursor-pointer text-sm font-semibold text-muted-foreground">{visitText("Визит не состоялся или ещё продолжается?", "Визит болған жоқ па немесе әлі аяқталмады ма?")}</summary>
       {children}
     </details>
   );

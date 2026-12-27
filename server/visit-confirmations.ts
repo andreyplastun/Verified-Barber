@@ -587,7 +587,7 @@ export async function runVisitConfirmationScan(): Promise<{
         row.specialist_name,
         new Date(row.appointment_time),
         scheduledAt,
-        link,
+        link, row.customer_name || "",
       );
 
       const claimed = await client.query(
@@ -1018,7 +1018,7 @@ export async function postponeVisitConfirmation(
         booking.customer_name || "",
         booking.specialist_name,
         link,
-        buildVisitConfirmationMessage(booking.specialist_name, appointmentTime, sendAt, link),
+        buildVisitConfirmationMessage(booking.specialist_name, appointmentTime, sendAt, link, booking.customer_name || ""),
         sendAt,
         expiresAt,
         `visit_confirmation_postponed_${booking.id}_${appointmentTime.getTime()}`,

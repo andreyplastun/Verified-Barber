@@ -1,3 +1,4 @@
+import { isCloudPause } from './wa-cloud';
 import { dispatchScoreReply, skipScore, type LowAlert } from './wa-score-replies';
 import type { Pool } from 'pg';
 import type { AssistBotMessage } from './assistbot-payload';
@@ -104,9 +105,15 @@ export async function dispatchAutoReply(db: Pick<Pool, 'query'>, id: number, dig
     AND l.phone = $2 AND l.phone = '+' || m.customer_phone AND l.lang IN ('ru','kz')
     AND l.last_sent_at = (m.created_at AT TIME ZONE 'UTC')
     AND NOT EXISTS (SELECT 1 FROM wa_opt_outs WHERE phone IN (l.phone, m.customer_phone))
-    RETURNING l.lang`, [id, phone]);
+    RETURNING l.lang,l.last_sent_at::text AS reservation`, [id, phone]);
   if (!rows.length) return { skipped: 'cooldown_or_opt_out' } as const;
-  const providerId = await send(replies[rows[0].lang as Lang]);
+  let providerId;
+  try { providerId = await send(replies[rows[0].lang as Lang]); }
+  catch (error) {
+    if (isCloudPause(error)) await db.query(`UPDATE wa_autoreply_log l SET last_sent_at=m.created_at AT TIME ZONE 'UTC'
+      FROM wa_messages m WHERE m.id=$1 AND l.phone=$2 AND l.last_sent_at=$3::timestamptz`,[id,phone,rows[0].reservation]);
+    throw error;
+  }
   logAutoReply(phone, 'sent');
   return { providerId } as const;
 }

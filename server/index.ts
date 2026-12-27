@@ -1,8 +1,10 @@
+import { metaSchema, registerMetaWebhook, purgeMeta } from './wa-meta-webhook';
+import { waProvider, cloud } from './wa-cloud';
 import { scoreSchema } from './wa-score-replies';
 import {recoverInterruptedInvites} from "./master-access/invites";
 import {prepareMasterAccess} from "./master-access/schema";
 import express, { type Request, Response, NextFunction } from "express";
-import { registerRoutes } from "./routes";
+import { registerRoutes, processWaIncoming } from "./routes";
 import { isSensitiveApiResponsePath } from "./admin-enquiry-security";
 import { serveStatic } from "./static";
 import { createServer } from "http";
@@ -85,6 +87,8 @@ app.use((req, _res, next) => {
   withDbSource(family ? `http_${family}` : "http_other", next);
 });
 const httpServer = createServer(app);
+// Verify the exact bytes. Neither the JSON parser nor request logger sees this route.
+const drainMeta = registerMetaWebhook(app,pool,processWaIncoming);
 
 declare module "http" {
   interface IncomingMessage {
@@ -933,6 +937,20 @@ app.use((req, res, next) => {
   await runRatingWindowMigration(db, `ALTER TABLE specialists ADD COLUMN IF NOT EXISTS trusted_reviews_total integer NOT NULL DEFAULT 0`);
 
   await prepareMasterAccess(pool, process.env.NODE_ENV === "production");
+  try {
+    await pool.query(metaSchema);
+    const cleanup = () => purgeMeta(pool).catch(()=>console.error('[WA_META] Очистка не выполнена'));
+    void cleanup();
+    setInterval(cleanup, 86400000).unref();
+    if (waProvider()==='cloud') {
+      void drainMeta();
+      setInterval(()=>void drainMeta(), 60000).unref();
+    }
+  } catch {
+    console.error('[WA_META] Ошибка подготовки хранилища webhook');
+    cloud.storageUnavailable();
+  }
+  if (cloud.blocked()) console.error('[WA_PROVIDER]',cloud.blocked());
   await registerRoutes(httpServer, app);
   
   // Finalize any pending reviews at startup (fixes reviews that missed lazy finalization)

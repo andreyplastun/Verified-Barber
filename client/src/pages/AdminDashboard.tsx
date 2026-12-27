@@ -534,7 +534,10 @@ export default function AdminDashboard() {
   });
 
   type QueueStatusType = { byStatus: Record<string, number>; readyNow: number; futureQueued: number; nextScheduled: any[]; recentFailed: any[] };
-  type WaSettingsType = { enabled: boolean; warmupStartDate: string; dailyLimit: number; followupEnabled?: boolean; sentToday?: number; sentTodayByType?: { primary: number; reminder: number }; sentYesterdayByType?: { primary: number; reminder: number }; deliveredTodayByType?: { primary: number; reminder: number }; deliveredYesterdayByType?: { primary: number; reminder: number }; failedDeliveryTodayByType?: { primary: number; reminder: number }; queueStatus?: QueueStatusType };
+  type WaSettingsType = { providerHealth?: {
+    provider: string; problem: string | null; lastSent: string | null; delivery: string | null;
+    pending: number | null; errors: {at:string; message:string}[];
+  }; enabled: boolean; warmupStartDate: string; dailyLimit: number; followupEnabled?: boolean; sentToday?: number; sentTodayByType?: { primary: number; reminder: number }; sentYesterdayByType?: { primary: number; reminder: number }; deliveredTodayByType?: { primary: number; reminder: number }; deliveredYesterdayByType?: { primary: number; reminder: number }; failedDeliveryTodayByType?: { primary: number; reminder: number }; queueStatus?: QueueStatusType };
   type WaMessageType = {
     id: number; bookingId: number; customerPhone: string; customerName: string;
     specialistName: string; messageType: string; status: string; templateIndex: number;
@@ -1462,7 +1465,15 @@ export default function AdminDashboard() {
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
-                <AssistBotConnection specialists={specialists} />
+                {waSettings?.providerHealth && <div className="space-y-1 text-sm" data-testid="wa-provider-health">
+                  <p>Провайдер: {waSettings.providerHealth.provider === "cloud" ? "WhatsApp Cloud API" : waSettings.providerHealth.provider === "assistbot" ? "AssistBot" : "не настроен"}</p>
+                  {waSettings.providerHealth.problem && <p role="alert" className="text-destructive">{waSettings.providerHealth.problem}</p>}
+                  <p>Последняя отправка: {waSettings.providerHealth.lastSent ? new Date(waSettings.providerHealth.lastSent).toLocaleString("ru-RU", {timeZone:"Asia/Almaty"}) : "нет данных"}
+                    {waSettings.providerHealth.lastSent && ` · ${({sent:"принято",read:"прочитано",delivered:"доставлено",failed:"не доставлено"} as Record<string,string>)[waSettings.providerHealth.delivery || ""] || "отправлено"}`}</p>
+                  <p>Необработанные события Meta: {waSettings.providerHealth.pending ?? "нет данных"}</p>
+                  {waSettings.providerHealth.errors.map((e,i)=><p key={i} className="text-xs text-destructive">{new Date(e.at).toLocaleString("ru-RU",{timeZone:"Asia/Almaty"})} · {e.message}</p>)}
+                </div>}
+                {waSettings?.providerHealth?.provider !== "cloud" && <AssistBotConnection specialists={specialists} />}
                 <div className="flex items-center justify-between">
                   <div>
                     <Label className="font-medium">Автоотправка</Label>

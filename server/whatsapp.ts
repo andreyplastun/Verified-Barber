@@ -1,3 +1,6 @@
+import { cloud, waProvider, CloudError, releaseCloudClaim, skipUnsupported } from './wa-cloud';
+import { isKazakhName, isNonDeclinable, toDative } from './wa-language';
+export { toDative } from './wa-language';
 import { ensureSpecialistLimits, withinSpecialistLimit, growthOrder } from "./wa-specialist-limits";
 import { scoreRequestId, skipScore } from './wa-score-replies';
 import { notifyLowScore } from './admin-score-alert';
@@ -237,50 +240,6 @@ function getTemplates(type: "primary" | "reminder" | "reminder_opened", kz: bool
   return REMINDER_TEMPLATES;
 }
 
-const KAZAKH_SPECIFIC_LETTERS = /[ӘәҒғҚқҢңӨөҰұҮүІіҺһ]/;
-
-function isKazakhName(name: string): boolean {
-  return KAZAKH_SPECIFIC_LETTERS.test(name);
-}
-
-const NON_DECLINABLE_NAMES = new Set([
-  "перизат", "айжан", "балжан", "гаухар", "жанар", "динар",
-  "томирис", "жулдыз", "алтын", "жибек", "камшат", "куралай",
-  "назгуль", "айгуль", "нургуль", "айнур", "нурсулу",
-  "мейрамгуль", "жаннур", "гульнур", "актолкын",
-  "жансулу", "карлыгаш", "инжу", "маржан", "айсулу",
-  "гүлсезім",
-]);
-
-function isNonDeclinable(name: string): boolean {
-  return NON_DECLINABLE_NAMES.has(name.toLowerCase());
-}
-
-function dativeWord(n: string): string {
-  if (!n) return n;
-  if (/[a-zA-Z]/.test(n)) return n;
-  if (isNonDeclinable(n)) return n;
-  if (n.endsWith("ия")) return n.slice(0, -2) + "ии";
-  if (n.endsWith("ья")) return n.slice(0, -2) + "ье";
-  if (n.endsWith("а")) return n.slice(0, -1) + "е";
-  if (n.endsWith("я")) return n.slice(0, -1) + "е";
-  if (n.endsWith("ий")) return n.slice(0, -2) + "ию";
-  if (n.endsWith("й")) return n.slice(0, -1) + "ю";
-  if (n.endsWith("ь")) return n.slice(0, -1) + "ю";
-  if (n.endsWith("ім")) return n.slice(0, -2) + "ім";
-  const lastChar = n[n.length - 1];
-  if ("бвгджзклмнпрстфхцчшщ".includes(lastChar.toLowerCase())) {
-    return n + "у";
-  }
-  return n;
-}
-
-export function toDative(name: string): string {
-  const n = name.trim();
-  if (!n) return n;
-  return n.split(/\s+/).map(dativeWord).join(" ");
-}
-
 function genitiveWord(n: string): string {
   if (!n) return n;
   if (/[a-zA-Z]/.test(n)) return n;
@@ -486,8 +445,9 @@ async function sendViaAssistBot(
   idempotencyTimestamp: number = Date.now(),
 ): Promise<string | null> {
   assertReviewDispatchAllowed(messageType);
+  if (waProvider() !== 'assistbot') throw new Error('AssistBot отключён');
   if (!IS_PRODUCTION || (source === "claim_invite" && process.env.NODE_ENV !== "production")) {
-    console.log(`[WA_ENV_GUARD] BLOCKED send in non-production env. source=${source} phone=${messageType === "autoreply" ? "***" + phone.slice(-4) : phone} booking=${bookingId}`);
+    console.log(`[WA_ENV_GUARD] BLOCKED send in non-production env. source=${source} phone=***${phone.slice(-4)} booking=${bookingId}`);
     throw new Error(`[ENV_GUARD] WA sending blocked in non-production environment`);
   }
 
@@ -539,7 +499,7 @@ async function sendViaAssistBot(
   if (containsVisitConfirmationToken) {
     console.log(`[WA_SEND] source=${source} bookingId=${bookingId} content=[redacted]`);
   } else {
-    console.log(`[WA_SEND] source=${source} phone=${phoneFormatted} bookingId=${bookingId} text="${text}"`);
+    console.log(`[WA_SEND] source=${source} phone=***${phoneFormatted.slice(-4)} bookingId=${bookingId} text="${text}"`);
     console.log(`[WA_LINK] source=${source} booking=${bookingId} link=${text.match(/https?:\/\/[^\s]+/)?.[0] || 'NO_LINK_FOUND'}`);
   }
 
@@ -584,7 +544,7 @@ async function sendViaAssistBot(
   console.log(
     containsVisitConfirmationToken
       ? `[WA_SEND] Response: bookingId=${bookingId} http=${response.status} body=[redacted]`
-      : `[WA_SEND] Response: phone=${phoneFormatted} bookingId=${bookingId} http=${response.status} body=${respBody.substring(0, 400)}`,
+      : `[WA_SEND] Response: phone=***${phoneFormatted.slice(-4)} bookingId=${bookingId} http=${response.status} body=${respBody.substring(0, 400)}`,
   );
 
   if (explicitError) {
@@ -599,7 +559,7 @@ async function sendViaAssistBot(
   console.log(
     containsVisitConfirmationToken
       ? `[WA_SEND] Success: bookingId=${bookingId} assistbot_id=${assistbotMessageId}`
-      : `[WA_SEND] Success: phone=${phoneFormatted} bookingId=${bookingId} assistbot_id=${assistbotMessageId}`,
+      : `[WA_SEND] Success: phone=***${phoneFormatted.slice(-4)} bookingId=${bookingId} assistbot_id=${assistbotMessageId}`,
   );
 
   return assistbotMessageId;
@@ -607,14 +567,22 @@ async function sendViaAssistBot(
 
 export async function sendDirectWaMessage(phone: string, text: string, bookingId: number, messageType: WaSendMessageType): Promise<{ success: boolean; assistbotMessageId?: string | null; error?: string }> {
   try {
+    if (waProvider() !== 'assistbot') {
+      await pool.query(`INSERT INTO wa_messages(booking_id,specialist_id,customer_phone,customer_name,specialist_name,review_link,
+        message_type,status,template_index,message_text,scheduled_at,skip_reason)
+        SELECT id,specialist_id,$2,'','','',$3,'skipped',0,'',now(),'no_cloud_template' FROM bookings WHERE id=$1`,
+        [bookingId,phone.replace(/\D/g,''),messageType]);
+      return {success:false,error:'no_cloud_template'};
+    }
     const assistbotMessageId = await sendViaAssistBot(phone, text, bookingId, messageType, "direct_api");
     return { success: true, assistbotMessageId };
   } catch (err: any) {
-    console.error(`[WA_DIRECT] Failed to send to phone=${phone} booking=${bookingId}: ${err.message}`);
+    console.error(`[WA_DIRECT] Failed to send to phone=***${phone.slice(-4)} booking=${bookingId}: ${err.message}`);
     return { success: false, error: err.message };
   }
 }
 export async function testAssistBotConnection(): Promise<{ success: boolean; status?: number; body?: string; error?: string; tokenLength?: number }> {
+  if (waProvider() !== 'assistbot') return {success:false,error:'AssistBot отключён'};
   const token = await getAssistBotToken();
   if (!token) {
     return { success: false, error: "ASSISTBOT_TOKEN not configured" };
@@ -661,6 +629,7 @@ const OPT_OUT_KEYWORDS = [
   "достал",
   "спам",
   "stop",
+  "стоп",
   "назойлив",
   "надоел",
   "перестан",
@@ -803,9 +772,9 @@ export async function prepareReviewMessage(params: {
           (priority === existingPriority && newApptTime >= existingApptTime);
         if (shouldReplace) {
           supersedeIds.push(Number(existing.id));
-          console.log(`[WA_PHONE_CENTRIC] Superseded msg=${existing.id} booking=${existing.booking_id} priority=${existingPriority} in favor of booking=${params.bookingId} priority=${priority} phone=${cleanPhone}`);
+          console.log(`[WA_PHONE_CENTRIC] Superseded msg=${existing.id} booking=${existing.booking_id} priority=${existingPriority} in favor of booking=${params.bookingId} priority=${priority} phone=***${cleanPhone.slice(-4)}`);
         } else {
-          console.log(`[WA_PHONE_CENTRIC] Skipping enqueue for booking=${params.bookingId}: existing msg=${existing.id} booking=${existing.booking_id} has priority=${existingPriority} phone=${cleanPhone}`);
+          console.log(`[WA_PHONE_CENTRIC] Skipping enqueue for booking=${params.bookingId}: existing msg=${existing.id} booking=${existing.booking_id} has priority=${existingPriority} phone=***${cleanPhone.slice(-4)}`);
           return;
         }
       }
@@ -824,7 +793,7 @@ export async function prepareReviewMessage(params: {
     specialistName: params.specialistName,
     reviewLink: reviewLinkWithLang,
   });
-  if (kz) console.log(`[WA_KZ] booking=${params.bookingId} clientName="${params.customerName}" → Kazakh template, link=${reviewLinkWithLang}`);
+  if (kz) console.log(`[WA_KZ] booking=${params.bookingId} → Kazakh template`);
 
   validateMessageText(messageText, `enqueue_${params.messageType}_booking=${params.bookingId}`);
 
@@ -930,7 +899,7 @@ async function createFollowup(msg: typeof waMessages.$inferSelect, opts?: { base
     ))
     .returning({ id: waMessages.id, bookingId: waMessages.bookingId });
   if (superseded.length > 0) {
-    console.log(`[WA_PHONE_CENTRIC] Superseded ${superseded.length} old reminders for phone=${msg.customerPhone}: ${superseded.map(s => `msg=${s.id}/booking=${s.bookingId}`).join(', ')}`);
+    console.log(`[WA_PHONE_CENTRIC] Superseded ${superseded.length} old reminders for phone=***${msg.customerPhone.slice(-4)}: ${superseded.map(s => `msg=${s.id}/booking=${s.bookingId}`).join(', ')}`);
   }
 
   const magicLink = await storage.getMagicLinkByBookingId(msg.bookingId);
@@ -996,7 +965,7 @@ async function createFollowup(msg: typeof waMessages.$inferSelect, opts?: { base
       priority,
     } as any).onConflictDoNothing();
     wakeQueue();
-    console.log(`[WA_FOLLOWUP] Created followup for booking=${msg.bookingId} phone=${msg.customerPhone} scheduledAt=${scheduledAt.toISOString()} deadline=${deadlineAt.toISOString()} priority=${priority} dedupe=${dedupeKey}`);
+    console.log(`[WA_FOLLOWUP] Created followup for booking=${msg.bookingId} phone=***${msg.customerPhone.slice(-4)} scheduledAt=${scheduledAt.toISOString()} deadline=${deadlineAt.toISOString()} priority=${priority} dedupe=${dedupeKey}`);
   } catch (err: any) {
     if (err.code === '23505') {
       console.log(`[WA_FOLLOWUP] Dedupe: followup for booking=${msg.bookingId} already exists`);
@@ -1126,7 +1095,7 @@ async function refreshLinkIfExpired(msg: typeof waMessages.$inferSelect): Promis
     .set({ reviewLink: newReviewLink, messageText: newMessageText } as any)
     .where(eq(waMessages.id, msg.id));
 
-  console.log(`[WA_LINK_REFRESH] msg=${msg.id} booking=${msg.bookingId}: link refreshed, new token=${newLink.token}, expires=${newLink.expiresAt}`);
+  console.log(`[WA_LINK_REFRESH] msg=${msg.id} booking=${msg.bookingId}: link refreshed, expires=${newLink.expiresAt}`);
 
   return { ...msg, reviewLink: newReviewLink, messageText: newMessageText };
 }
@@ -1139,7 +1108,13 @@ async function doSend(msg: typeof waMessages.$inferSelect, source: string = "que
     await storage.markWaMessageSkipped(msg.id, "expired_at_send");
     return false;
   }
-  const logPhone = msg.messageType === "autoreply" ? "***" + msg.customerPhone.slice(-4) : msg.customerPhone;
+  const useCloud = waProvider() === 'cloud';
+  if (useCloud && !['primary','visit_confirmation','autoreply'].includes(msg.messageType)) {
+    await storage.markWaMessageSkipped(msg.id, 'no_cloud_template');
+    return false;
+  }
+  let acceptedId:string|null=null;
+  const logPhone = "***" + msg.customerPhone.slice(-4);
   const phoneLockClient = await acquirePhoneLock(msg.customerPhone);
   if (!phoneLockClient) {
     console.log(`[WA_LOCK] Could not acquire lock for phone=${logPhone} msg=${msg.id} booking=${msg.bookingId} — will retry next cycle`);
@@ -1189,11 +1164,21 @@ async function doSend(msg: typeof waMessages.$inferSelect, source: string = "que
       }
     }
 
+    if (useCloud && msg.messageType !== "autoreply" && (await phoneLockClient.query(`SELECT 1 FROM wa_opt_outs WHERE phone IN ($1,'+' || $1) LIMIT 1`,[msg.customerPhone])).rowCount) {
+      await storage.markWaMessageSkipped(msg.id,'opt_out');
+      return false;
+    }
     if (msg.messageType === "autoreply") {
+      if (useCloud && !(await phoneLockClient.query(`SELECT 1 FROM wa_inbound WHERE phone=$1 AND kind='text'
+        AND received_at > now()-interval '24 hours' AND received_at<=now() LIMIT 1`,[msg.customerPhone])).rowCount) {
+        await storage.markWaMessageSkipped(msg.id,'not_in_window');
+        return false;
+      }
       const result = await dispatchAutoReply(phoneLockClient, msg.id, msg.customerPhone,
         process.env.WA_AUTOREPLY_ENABLED === "true" && process.env.NODE_ENV === "production" &&
         !isBeforeWindowStart() && !isPrimaryPastQuiet(),
-        text => sendViaAssistBot(msg.customerPhone, text, msg.id, "autoreply", "autoreply", msg.createdAt!.getTime()),
+        text => useCloud ? cloud.send(msg.customerPhone,{type:'autoreply',text}).then(r=>acceptedId=r.id)
+          : sendViaAssistBot(msg.customerPhone, text, msg.id, "autoreply", "autoreply", msg.createdAt!.getTime()),
         scoreId ? { requestId: scoreId, notify: notifyLowScore } : undefined);
       if (result.skipped) {
         logAutoReply(msg.customerPhone, `skipped ${result.skipped}`);
@@ -1223,7 +1208,15 @@ async function doSend(msg: typeof waMessages.$inferSelect, source: string = "que
       await storage.markWaMessageSkipped(msg.id, "expired_at_send");
       return false;
     }
-    const assistbotMessageId = await sendViaAssistBot(
+    const assistbotMessageId = useCloud ? await dispatchWithReviewPolicy(msg.messageType, async () => {
+      if(msg.messageType !== 'primary' && msg.messageType !== 'visit_confirmation') throw new CloudError(100);
+      const result = await cloud.send(msg.customerPhone, {
+        type:msg.messageType, customerName:msg.customerName,specialistName:msg.specialistName,reviewLink:msg.reviewLink,
+        appointment:msg.dedupeKey?.startsWith('whatsapp_enquiry_confirmation_')?null:presenceBooking?.appointmentTime,
+      });
+      acceptedId=result.id;
+      return result.id;
+    }) : await sendViaAssistBot(
       msg.customerPhone,
       simplifyAnonymousReviewCopy(msg.messageText),
       msg.bookingId,
@@ -1248,19 +1241,31 @@ async function doSend(msg: typeof waMessages.$inferSelect, source: string = "que
     }
     console.log(`[WA_SENT] msg=${msg.id} type=${msg.messageType} booking=${msg.bookingId} scheduledAt=${msg.scheduledAt} actualSendTime=${new Date().toISOString()} reason=SENT`);
 
-    if (msg.messageType === "primary") {
+    if (!useCloud && msg.messageType === "primary") {
       const strategy = await getClientStrategy(msg.customerPhone, msg.specialistId, msg.bookingId);
       if (strategy === "primary_only") {
-        console.log(`[WA_STRATEGY] booking=${msg.bookingId} phone=${msg.customerPhone} specialist=${msg.specialistId} → primary_only (repeat client), skipping follow-up`);
+        console.log(`[WA_STRATEGY] booking=${msg.bookingId} phone=***${msg.customerPhone.slice(-4)} specialist=${msg.specialistId} → primary_only (repeat client), skipping follow-up`);
       } else {
         await createFollowup(msg);
       }
     }
     return true;
   } catch (err: any) {
+    if (acceptedId) {
+      // Never re-send after an accepted Graph request, even if bookkeeping failed.
+      await phoneLockClient.query(`UPDATE wa_messages SET status='sent',sent_at=now(),sending_started_at=NULL,
+        assistbot_message_id=$2,last_error='post_send_update_failed' WHERE id=$1 AND status='sending'`,[msg.id,acceptedId]);
+      console.error('[WA_CLOUD] Ошибка сохранения после отправки',msg.id);
+      return true;
+    }
+    if (await releaseCloudClaim(phoneLockClient, msg.id, err)) return false;
+    if (err instanceof CloudError && !err.retryable) {
+      await storage.markWaMessageFailed(msg.id,err.message);
+      return false;
+    }
     if (msg.messageType === "autoreply") {
       logAutoReply(msg.customerPhone, "skipped dispatch_error");
-      await storage.markWaMessageFailed(msg.id, "autoreply_dispatch_error");
+      await storage.markWaMessageFailed(msg.id, err instanceof CloudError ? err.message : "autoreply_dispatch_error");
       return false;
     }
     if (err instanceof ReviewRequestsPausedError) return false;
@@ -1333,7 +1338,7 @@ export async function backfillMissingReminders(): Promise<{ created: number; ski
     const strategy = await getClientStrategy(msg.customerPhone, msg.specialistId, msg.bookingId);
     if (strategy === "primary_only") {
       skipped++;
-      console.log(`[WA_BACKFILL] Skip booking=${msg.bookingId} phone=${msg.customerPhone}: primary_only (repeat client)`);
+      console.log(`[WA_BACKFILL] Skip booking=${msg.bookingId} phone=***${msg.customerPhone.slice(-4)}: primary_only (repeat client)`);
       continue;
     }
 
@@ -1341,7 +1346,7 @@ export async function backfillMissingReminders(): Promise<{ created: number; ski
       const baseDateMs = msg.sentAt ? new Date(msg.sentAt).getTime() : Date.now();
       await createFollowup(msg, { baseDateMs });
       created++;
-      details.push(`booking=${msg.bookingId} phone=${msg.customerPhone}`);
+      details.push(`booking=${msg.bookingId} phone=***${msg.customerPhone.slice(-4)}`);
     } catch (err: any) {
       errors++;
       console.error(`[WA_BACKFILL] Failed to create followup for booking=${msg.bookingId}: ${err.message}`);
@@ -1389,7 +1394,7 @@ async function deduplicateQueueByPhone(): Promise<number> {
     await db.update(waMessages)
       .set({ status: "skipped", skipReason: "superseded_phone_dedup" } as any)
       .where(eq(waMessages.id, row.id));
-    console.log(`[WA_PHONE_CENTRIC] Pre-batch superseded msg=${row.id} booking=${row.booking_id} type=${row.message_type} phone=${row.customer_phone}`);
+    console.log(`[WA_PHONE_CENTRIC] Pre-batch superseded msg=${row.id} booking=${row.booking_id} type=${row.message_type} phone=***${row.customer_phone.slice(-4)}`);
     superseded++;
   }
   return superseded;
@@ -1527,6 +1532,8 @@ async function runWaWorkerLoop(): Promise<void> {
         return startWaWorkerLoop();
       }
 
+      if (waProvider()==='cloud') await skipUnsupported(dispatcherClient);
+      if (cloud.blocked()) { await dispatcherSleep(600000); continue; }
       await ensureSpecialistLimits(pool);
       // One scalar result while idle; no message bodies or candidate lists.
       const probe = await db.execute(sql`
@@ -2095,7 +2102,7 @@ async function tryDispatchSpecialistReminder(params: {
   priorityLimit: number;
   hardLimit: number;
 }, approvalsOnly = false): Promise<"sent" | "none" | "preempted"> {
-  if (!isSpecialistReminderWindowOpen()) return "none";
+  if (waProvider() !== 'assistbot' || !isSpecialistReminderWindowOpen()) return "none";
 
   let channelUsage = await getWaDailyUsage();
   const channelBudget = evaluateDispatchBudget(false, {
@@ -2168,7 +2175,7 @@ async function tryDispatchSpecialistReminder(params: {
       console.log(`[WA_PREEMPT] specialist_reminder=${reminder.id} yielding rate-limit wait to ready client message`);
       return "preempted";
     }
-    if (!isSpecialistReminderWindowOpen()) return "none";
+    if (waProvider() !== 'assistbot' || !isSpecialistReminderWindowOpen()) return "none";
   }
 
   channelUsage = await getWaDailyUsage();
@@ -2267,7 +2274,7 @@ const verifiedApprovalQuery = sql`FROM specialist_reminders r JOIN rateus_privat
  JOIN specialists s ON s.id=m.specialist_id AND s.owner_user_id::text=m.bound_user
  WHERE r.reminder_type='claim_approved' AND NOT m.legacy AND r.specialist_id=m.specialist_id AND r.phone=substr(m.phone,2)`;
 async function verifiedApprovalReady(id:number){const result=await db.execute(sql`SELECT 1 ${verifiedApprovalQuery} AND r.id=${id}`);return !!result.rows.length;}
-async function hasReadyClaimApproval(){if(!isSpecialistReminderWindowOpen())return false;
+async function hasReadyClaimApproval(){if(waProvider()!=='assistbot'||!isSpecialistReminderWindowOpen())return false;
  const result=await db.execute(sql`SELECT 1 ${verifiedApprovalQuery} AND r.status='queued' AND r.scheduled_at<=now() LIMIT 1`);return !!result.rows.length;}
 
 async function finishSpecialistReminder(

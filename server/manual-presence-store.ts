@@ -163,7 +163,7 @@ async function queuePresence(client: any, booking: any, session: ManualPresenceS
      ON CONFLICT (dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING`,
     [booking.id, booking.specialist_id, String(booking.normalized_phone || booking.customer_phone || "").replace(/\D/g, ""),
       booking.customer_name, booking.specialist_name, link,
-      buildVisitConfirmationMessage(booking.specialist_name, session.start, session.dueAt, link),
+      buildVisitConfirmationMessage(booking.specialist_name, session.start, session.dueAt, link, booking.customer_name || ""),
       session.dueAt, session.deadline, `manual_presence_${booking.id}_${session.session}`],
   );
 }

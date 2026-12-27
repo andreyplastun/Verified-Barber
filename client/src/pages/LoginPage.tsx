@@ -95,7 +95,9 @@ export default function LoginPage() {
     setBusy(true);
     setError("");
     try {
+      const lang = new URLSearchParams(window.location.search).get("lang");
       const d = await post("request", {
+        lang: lang && ["ru","kk","kz"].includes(lang) ? lang : undefined,
         purpose: "login",
         phone: n,
         anonId: anonId.current,

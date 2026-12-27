@@ -1,3 +1,4 @@
+import { localizedLink, waLanguage } from './wa-language';
 const ALMATY_UTC_OFFSET_HOURS = 5;
 const SEND_WINDOW_START_HOUR = 10;
 const SEND_WINDOW_END_HOUR = 20;
@@ -103,11 +104,11 @@ export function getVisitConfirmationExpiry(scheduledAt: Date): Date {
   return new Date(scheduledAt.getTime() + 24 * 60 * 60 * 1000);
 }
 
-export function formatVisitMoment(appointmentTime: Date, sendAt: Date): string {
+export function formatVisitMoment(appointmentTime: Date, sendAt: Date, language: 'ru' | 'kk' = 'ru'): string {
   const appointmentAlmaty = toAlmatyClock(appointmentTime);
   // Do not use relative labels such as "сегодня": a queued message may be
   // delivered after its scheduled time. An absolute date remains truthful.
-  const dateLabel = new Intl.DateTimeFormat("ru-KZ", {
+  const dateLabel = new Intl.DateTimeFormat(language === "kk" ? "kk-KZ" : "ru-KZ", {
     day: "numeric",
     month: "long",
     year: "numeric",
@@ -118,7 +119,7 @@ export function formatVisitMoment(appointmentTime: Date, sendAt: Date): string {
     appointmentAlmaty.getUTCMinutes(),
   ).padStart(2, "0")}`;
 
-  return `${dateLabel} в ${time}`;
+  return language === "kk" ? `${dateLabel}, ${time}` : `${dateLabel} в ${time}`;
 }
 
 export function buildVisitConfirmationMessage(
@@ -126,7 +127,12 @@ export function buildVisitConfirmationMessage(
   appointmentTime: Date | null,
   sendAt: Date,
   confirmationUrl: string,
+  customerName = '',
 ): string {
+  if (waLanguage(customerName, confirmationUrl) === 'kk') {
+    const when = appointmentTime ? formatVisitMoment(appointmentTime, sendAt, 'kk') : 'өтінішіңіз бойынша';
+    return `Сәлеметсіз бе! Растаңызшы: сіз ${specialistName} маманына (визит: ${when}) бардыңыз ба? «Иә» немесе «Жоқ» деп таңдаңыз: ${localizedLink(confirmationUrl,'kk')} Рақмет!`;
+  }
   const visitMoment = appointmentTime
     ? formatVisitMoment(appointmentTime, sendAt)
     : "по вашему обращению";

@@ -1,3 +1,5 @@
+import { cloud, isCloudPause, waProvider } from '../wa-cloud';
+import { waLanguage } from '../wa-language';
 import { wakeQueue } from "../queue-wake";
 import {
   createHmac,
@@ -118,10 +120,12 @@ export class MasterAccess {
     anon: string,
     ip: string,
     meta: Record<string, unknown> = {},
+    lang?: "kk"|"kz"|"ru",
   ) {
     const phone = normalizeClaimPhone(input);
     if (!phone)
       throw new AccessError(400, "Введите казахстанский мобильный номер");
+    if(cloud.blocked()) throw new AccessError(503,"Отправка WhatsApp временно недоступна.");
     const id = randomUUID(),
       code = String(randomInt(1000, 10000)),
       ipKey = this.hash("ip:" + ip);
@@ -173,11 +177,13 @@ export class MasterAccess {
     if (burst) {
       let receipt;
       try {
-        receipt = await this.adapter.sendCode(phone, code, id);
-      } catch {
+        const name = waProvider()==='cloud' && sid && !lang
+          ? (await this.db.query('SELECT name FROM specialists WHERE id=$1',[sid])).rows[0]?.name : '';
+        receipt = await this.adapter.sendCode(phone, code, id, lang ? (lang==='ru'?'ru':'kk') : waLanguage(name||''));
+      } catch (error) {
         await this.db.query(
-          `UPDATE rateus_private.master_codes SET state='failed' WHERE id=$1`,
-          [id],
+          `UPDATE rateus_private.master_codes SET state='failed',charged=CASE WHEN $2 THEN false ELSE charged END WHERE id=$1`,
+          [id,isCloudPause(error)],
         );
         await this.event(this.db, sentEvent, sid || null, anon, {
           ...meta,

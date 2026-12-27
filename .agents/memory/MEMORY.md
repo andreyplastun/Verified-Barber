@@ -54,3 +54,4 @@
 - [Railway env & Altegio token](railway-env-token.md) — prod Altegio import = polling only; Railway var edits need Deploy; check RECORDS_CURSOR when bookings stop.
 - [Прайсы Altegio](city-price-policy.md) — только для статистики города, никогда не заполнять цены в профилях.
 - [Raw SQL timestamps](raw-sql-timestamps.md) — Drizzle raw queries return text even when pg alone yields Date; use real parser shapes in fixtures.
+- [Шаблоны WhatsApp Cloud](wa-cloud-templates.md) — какие категории и языки Meta одобрила со слов владельца.

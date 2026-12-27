@@ -2017,7 +2017,7 @@ export class DatabaseStorage implements IStorage {
       .from(waMessages)
       .where(and(
         eq(waMessages.status, "sent"),
-        eq(waMessages.deliveryStatus, "delivered"),
+        sql`${waMessages.deliveryStatus} IN ('delivered','read')`,
         sql`${waMessages.sentAt} >= (now() AT TIME ZONE 'Asia/Almaty')::date AT TIME ZONE 'Asia/Almaty'`
       ))
       .groupBy(waMessages.messageType);
@@ -2034,7 +2034,7 @@ export class DatabaseStorage implements IStorage {
       .from(waMessages)
       .where(and(
         eq(waMessages.status, "sent"),
-        eq(waMessages.deliveryStatus, "delivered"),
+        sql`${waMessages.deliveryStatus} IN ('delivered','read')`,
         sql`${waMessages.sentAt} >= ((now() AT TIME ZONE 'Asia/Almaty')::date - INTERVAL '1 day') AT TIME ZONE 'Asia/Almaty'`,
         sql`${waMessages.sentAt} < (now() AT TIME ZONE 'Asia/Almaty')::date AT TIME ZONE 'Asia/Almaty'`
       ))

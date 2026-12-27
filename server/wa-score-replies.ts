@@ -1,3 +1,4 @@
+import { isCloudPause } from './wa-cloud';
 import type { Pool } from 'pg';
 import { classifyReviewReply } from './review-reply-classifier';
 import { firstName, scoreReplyText } from './review-reply-copy';
@@ -194,6 +195,10 @@ export async function dispatchScoreReply(
   try {
     providerId = await send(request.message_text);
   } catch (error) {
+    if (isCloudPause(error)) {
+      await db.query('UPDATE wa_score_replies SET claimed_at=NULL WHERE request_id=$1',[requestId]);
+      throw error;
+    }
     if (request.low_text)
       await db.query('UPDATE wa_score_replies SET low_text=NULL WHERE request_id=$1', [requestId]);
     throw error;
