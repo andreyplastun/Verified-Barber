@@ -6,7 +6,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { handleScoreReply, listLowScores, scoreSchema, type LowAlert } from './wa-score-replies';
-import { dispatchAutoReply, handleAutoReply } from './wa-autoreply';
+import { drizzle } from 'drizzle-orm/node-postgres';
+import { sql } from 'drizzle-orm';
+import { claimDueCloudReply, replyWindowOpen, usesOutboundSlot } from './wa-cloud-reply-policy';
+import { dispatchAutoReply, handleAutoReply, enqueueAutoReply } from './wa-autoreply';
+
+test('quiet hours still apply to AssistBot, not to solicited Meta replies', () => {
+  assert.equal(replyWindowOpen(false,'cloud'), true);
+  assert.equal(replyWindowOpen(false,'assistbot'), false);
+  assert.equal(replyWindowOpen(true,'assistbot'), true);
+});
 
 test('review replies through existing handler and queue, isolated PostgreSQL', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'score-fixture-'));
@@ -29,7 +38,10 @@ test('review replies through existing handler and queue, isolated PostgreSQL', a
       CREATE TABLE wa_opt_outs(phone text);
       CREATE TABLE wa_messages(id serial primary key,booking_id int,specialist_id int,customer_phone text,customer_name text,specialist_name text,
         review_link text,message_type text,status text default 'queued',message_text text,max_attempts int,dedupe_key text unique,
-        scheduled_at timestamp,deadline timestamp,sent_at timestamp,created_at timestamp default now());
+        sending_started_at timestamp,scheduled_at timestamp default now(),deadline timestamp,sent_at timestamp,created_at timestamp default now());
+      CREATE TABLE app_config(key text primary key,value text);
+      INSERT INTO app_config VALUES ('WA_SENDING_ENABLED','true'),('WA_DAILY_LIMIT','1');
+      CREATE TABLE wa_autoreply_log(phone text primary key,last_sent_at timestamptz,lang text);
       ${scoreSchema} ${scoreSchema}`);
     const phone = '77000000001';
     for (const idType of ['serial', 'uuid default gen_random_uuid()']) {
@@ -165,6 +177,38 @@ test('review replies through existing handler and queue, isolated PostgreSQL', a
       await dispatch();
       assert.match(sent.at(-1)!, /Спасибо, Иван!/);
       assert.equal(wakes, 7);
+
+      // The only outbound slot is occupied by the primary. Neither type of
+      // reply may consume a slot, even during a concurrent sending claim.
+      await reset();
+      const db = drizzle(pool);
+      const claim = () => db.execute(claimDueCloudReply());
+      const usage = async (provider:'cloud'|'assistbot') => Number((await db.execute(sql`
+        SELECT count(*) AS used FROM wa_messages WHERE status IN ('sending','sent')
+          AND ${usesOutboundSlot(sql`message_type`,provider)}`)).rows[0].used);
+      assert.equal(await usage('cloud'),1);
+      await inbound('4/5');
+      assert.equal((await claim()).rows.length,0); // retain the randomized delay
+      await pool.query(`UPDATE wa_messages SET scheduled_at=now() WHERE status='queued';
+        INSERT INTO wa_messages(booking_id,specialist_id,message_type) VALUES(43,8,'primary');
+        UPDATE app_config SET value='false' WHERE key='WA_SENDING_ENABLED'`);
+      assert.equal((await claim()).rows.length,0);
+      await pool.query(`UPDATE app_config SET value='true' WHERE key='WA_SENDING_ENABLED'`);
+      const claims = await Promise.all([claim(),claim()]);
+      assert.deepEqual(claims.flatMap(c=>c.rows),[{id:2}]);
+      await dispatch();
+      assert.equal(await usage('cloud'),1);
+      const other='77000000002';
+      await pool.query('TRUNCATE wa_autoreply_log');
+      assert.equal(await enqueueAutoReply(pool,'+'+other,'ru'),true);
+      const reply = (await claim()).rows[0];
+      const result = await dispatchAutoReply(pool,Number(reply.id),other,replyWindowOpen(false,'cloud'),async ()=>'generic');
+      assert.equal(result.providerId,'generic');
+      assert.equal(await enqueueAutoReply(pool,'+'+other,'ru'),false);
+      await pool.query(`UPDATE wa_messages SET status='sent',sent_at=now() WHERE status='sending'`);
+      assert.equal(await usage('cloud'),1);
+      assert.equal(await usage('assistbot'),3);
+      assert.equal((await claim()).rows.length,0);
     }
   } finally {
     await pool.end();

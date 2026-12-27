@@ -1,3 +1,4 @@
+import { claimDueCloudReply, replyWindowOpen, usesOutboundSlot } from './wa-cloud-reply-policy';
 import { cloud, waProvider, CloudError, releaseCloudClaim, skipUnsupported } from './wa-cloud';
 import { isKazakhName, isNonDeclinable, toDative } from './wa-language';
 export { toDative } from './wa-language';
@@ -332,7 +333,7 @@ async function getWaDailyUsage(): Promise<{
         message_type = 'primary' AND priority >= ${NEW_CLIENT_PRIORITY}
       ) AS is_priority
       FROM wa_messages
-      WHERE status = 'sent'
+      WHERE status = 'sent' AND ${usesOutboundSlot(sql`message_type`)}
         AND sent_at >= (now() AT TIME ZONE 'Asia/Almaty')::date AT TIME ZONE 'Asia/Almaty'
       UNION ALL
       SELECT false AS is_priority
@@ -385,7 +386,7 @@ async function getLastSentAt(): Promise<number> {
     SELECT MAX(sent_at) AS last_sent
     FROM (
       SELECT sent_at FROM wa_messages
-      WHERE status = 'sent'
+      WHERE status = 'sent' AND ${usesOutboundSlot(sql`message_type`)}
         AND sent_at >= (now() AT TIME ZONE 'Asia/Almaty')::date AT TIME ZONE 'Asia/Almaty'
       UNION ALL
       SELECT sent_at FROM specialist_reminders
@@ -406,7 +407,7 @@ async function reserveAuthChannelSlot(statement: ReturnType<typeof sql>) {
   return db.transaction(async tx=>{
     await tx.execute(sql`SELECT pg_advisory_xact_lock(602173145)`);
     const counts=await tx.execute(sql`WITH day AS (SELECT date_trunc('day',now() AT TIME ZONE 'Asia/Almaty') AT TIME ZONE 'Asia/Almaty' AS start)
-      SELECT (SELECT count(*) FROM wa_messages,day WHERE (status='sent' AND sent_at>=day.start) OR (status='sending' AND sending_started_at>=day.start))+
+      SELECT (SELECT count(*) FROM wa_messages,day WHERE ${usesOutboundSlot(sql`message_type`)} AND ((status='sent' AND sent_at>=day.start) OR (status='sending' AND sending_started_at>=day.start)))+
       (SELECT count(*) FROM specialist_reminders,day WHERE (status='sent' AND sent_at>=day.start) OR (status='sending' AND sending_started_at>=day.start)) AS used`);
     if(!settings.enabled || Number(counts.rows[0].used)>=hard)return {rows:[]};
     return tx.execute(statement);
@@ -1105,6 +1106,10 @@ async function doSend(msg: typeof waMessages.$inferSelect, source: string = "que
   // consume retries, refresh links or mark delivered while paused.
   if (isReviewRequestPaused(msg.messageType)) return false;
   if (msg.deadline && new Date(msg.deadline).getTime() <= Date.now()) {
+    if (waProvider() === 'cloud' && msg.messageType === 'autoreply') {
+      const scoreId = scoreRequestId(msg.dedupeKey);
+      if (scoreId) await skipScore(pool, scoreId, 'not_in_window');
+    }
     await storage.markWaMessageSkipped(msg.id, "expired_at_send");
     return false;
   }
@@ -1127,8 +1132,11 @@ async function doSend(msg: typeof waMessages.$inferSelect, source: string = "que
   try {
     // A solicited chat reply must not be blocked by its own outbound invitation.
     const scoreId = msg.messageType === 'autoreply' ? scoreRequestId(msg.dedupeKey) : null;
-    const cooldown = await phoneCooldownCheck(msg.customerPhone, scoreId ?? msg.id);
-    if (cooldown.inCooldown && cooldown.lastSentAt) {
+    // The 20h cold-contact delay is not a reply debounce. Replies still use
+    // the seven-day reservation or the per-visit claim in dispatchAutoReply.
+    const cooldown = useCloud && msg.messageType === 'autoreply'
+      ? null : await phoneCooldownCheck(msg.customerPhone, scoreId ?? msg.id);
+    if (cooldown?.inCooldown && cooldown.lastSentAt) {
       let bypassCooldown = false;
       if (msg.messageType === "reminder" && (msg as any).priority >= 10) {
         const magicLink = await storage.getMagicLinkByBookingId(msg.bookingId);
@@ -1171,12 +1179,13 @@ async function doSend(msg: typeof waMessages.$inferSelect, source: string = "que
     if (msg.messageType === "autoreply") {
       if (useCloud && !(await phoneLockClient.query(`SELECT 1 FROM wa_inbound WHERE phone=$1 AND kind='text'
         AND received_at > now()-interval '24 hours' AND received_at<=now() LIMIT 1`,[msg.customerPhone])).rowCount) {
+        if (scoreId) await skipScore(phoneLockClient, scoreId, 'not_in_window');
         await storage.markWaMessageSkipped(msg.id,'not_in_window');
         return false;
       }
       const result = await dispatchAutoReply(phoneLockClient, msg.id, msg.customerPhone,
         process.env.WA_AUTOREPLY_ENABLED === "true" && process.env.NODE_ENV === "production" &&
-        !isBeforeWindowStart() && !isPrimaryPastQuiet(),
+        replyWindowOpen(!isBeforeWindowStart() && !isPrimaryPastQuiet()),
         text => useCloud ? cloud.send(msg.customerPhone,{type:'autoreply',text}).then(r=>acceptedId=r.id)
           : sendViaAssistBot(msg.customerPhone, text, msg.id, "autoreply", "autoreply", msg.createdAt!.getTime()),
         scoreId ? { requestId: scoreId, notify: notifyLowScore } : undefined);
@@ -1428,6 +1437,7 @@ async function claimWaMessageForDispatch(
     WHERE wm.id = ${messageId}
       AND wm.status = 'queued'
       AND ${reviewRequestCandidateSql(sql`wm.message_type`)}
+      AND ${usesOutboundSlot(sql`wm.message_type`)}
       AND ${withinSpecialistLimit(sql`wm.message_type`,sql`wm.specialist_id`)}
       AND (wm.deadline IS NULL OR wm.deadline > NOW())
       AND ((wm.message_type = 'autoreply' AND wm.booking_id = 0 AND wm.specialist_id = 0) OR EXISTS (
@@ -1570,6 +1580,25 @@ async function runWaWorkerLoop(): Promise<void> {
         effectiveLimit,
         effectivePriorityLimit,
       );
+      if (workerConsecutiveFailures >= 5) {
+        const cooldownMs = SAFEGUARD_PAUSE_MS + Math.floor(Math.random() * SAFEGUARD_PAUSE_MS);
+        console.log(`[WA_SAFEGUARD] ${workerConsecutiveFailures} consecutive failures, pausing ${Math.round(cooldownMs / 1000)}s`);
+        workerConsecutiveFailures = 0;
+        await sleep(cooldownMs);
+        continue;
+      }
+
+      // Check replies before quiet hours, daily limits and outbound pacing.
+      // Re-enter the loop after each claim so global switches are read again.
+      if (waProvider() === 'cloud') {
+        const { rows: [reply] } = await db.execute(claimDueCloudReply());
+        if (reply) {
+          const [claimed] = await db.select().from(waMessages)
+            .where(and(eq(waMessages.id, Number(reply.id)), eq(waMessages.status, 'sending')));
+          if (claimed && await doSend(claimed, 'queue')) workerConsecutiveFailures = 0;
+          continue;
+        }
+      }
       if (isBeforeWindowStart()) {
         const nowMs = Date.now();
         const almatyMs = nowMs + ALMATY_UTC_OFFSET * 3600000;
@@ -1628,14 +1657,6 @@ async function runWaWorkerLoop(): Promise<void> {
         console.log(`[WA_PROCESSOR] Phone dedup: superseded ${deduped} duplicate messages`);
       }
 
-      if (workerConsecutiveFailures >= 5) {
-        const cooldownMs = SAFEGUARD_PAUSE_MS + Math.floor(Math.random() * SAFEGUARD_PAUSE_MS);
-        console.log(`[WA_SAFEGUARD] ${workerConsecutiveFailures} consecutive failures, pausing ${Math.round(cooldownMs / 1000)}s`);
-        workerConsecutiveFailures = 0;
-        await sleep(cooldownMs);
-        continue;
-      }
-
       const currentNow = new Date();
       const approvalDispatch = await tryDispatchSpecialistReminder({
         ordinaryLimit: effectiveLimit,
@@ -1686,6 +1707,7 @@ async function runWaWorkerLoop(): Promise<void> {
             eq(waMessages.status, "queued"),
             withinSpecialistLimit(waMessages.messageType,waMessages.specialistId),
             unseenWaCandidate(seen),
+            usesOutboundSlot(waMessages.messageType),
             reviewRequestCandidateSql(waMessages.messageType),
             sql`${waMessages.scheduledAt} <= ${currentNow}`,
             budgetPredicate,

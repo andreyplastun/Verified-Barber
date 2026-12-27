@@ -1,3 +1,4 @@
+import { usesOutboundSlot } from './wa-cloud-reply-policy';
 import { bookingPhoneSql } from "./review-invitation-policy";
 import { normalizePhone as normalizeReviewPhone } from "./phone-normalization";
 import { recomputeRatings, recomputeReviewCounts } from './rating-window';
@@ -1987,6 +1988,7 @@ export class DatabaseStorage implements IStorage {
     const result = await db.select({ count: sql<number>`count(*)` })
       .from(waMessages)
       .where(and(
+        usesOutboundSlot(waMessages.messageType),
         eq(waMessages.status, "sent"),
         sql`${waMessages.sentAt} >= (now() AT TIME ZONE 'Asia/Almaty')::date AT TIME ZONE 'Asia/Almaty'`
       ));
