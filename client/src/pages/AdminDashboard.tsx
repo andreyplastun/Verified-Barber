@@ -118,7 +118,7 @@ export default function AdminDashboard() {
     bookingChannels: Record<"site" | "link" | "all", { whatsapp: number; online: number }>;
     profileEdits: number;
     reviews: number;
-    topProfiles: { id: number; name: string; count: number }[];
+    topProfiles: { id: number | null; name: string; count: number }[];
   }>({
     queryKey: ["/api/admin/stats", statsPeriod],
     queryFn: async () => {
@@ -798,6 +798,37 @@ export default function AdminDashboard() {
                     </div>
                   </section>
                 ))}
+                {(stats.unknown.views > 0 || stats.unknown.clicks > 0) && (
+                  <p className="text-xs text-muted-foreground">Без данных об источнике: открытий профилей — {stats.unknown.views}, попыток записаться — {stats.unknown.clicks}. Учтены в общем итоге.</p>
+                )}
+
+                {stats.registrations.total > 0 && (
+                  <div className="text-xs text-muted-foreground" data-testid="text-stats-reg-breakdown">
+                    Регистраций: специалистов — {stats.registrations.specialist}, клиентов — {stats.registrations.client}
+                  </div>
+                )}
+
+                <Card>
+                  <CardContent className="p-3">
+                    <div className="flex items-center gap-2 mb-2">
+                      <BarChart3 className="h-4 w-4 text-primary" />
+                      <span className="font-semibold text-sm">Открытия профилей · все источники</span>
+                    </div>
+                    {stats.topProfiles.length === 0 ? (
+                      <div className="text-xs text-muted-foreground" data-testid="text-top-profiles-empty">Нет данных за период</div>
+                    ) : (
+                      <div className="space-y-1 max-h-64 overflow-y-auto">
+                        {stats.topProfiles.map((p, i) => (
+                          <div key={`${p.id}-${i}`} className="flex items-center justify-between text-sm" data-testid={`row-top-profile-${p.id}`}>
+                            <span className="truncate mr-2">{i + 1}. {p.name}</span>
+                            <span className="font-semibold tabular-nums">{p.count}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+
                 {stats.postReview && (
                   <Card><CardContent className="p-3 space-y-2 text-sm">
                     <h3 className="font-semibold">Экран после отзыва</h3>
@@ -816,37 +847,6 @@ export default function AdminDashboard() {
                     <p className="text-xs text-muted-foreground">По кнопкам считаются нажатия, а не завершённые действия.</p>
                   </CardContent></Card>
                 )}
-                {(stats.unknown.views > 0 || stats.unknown.clicks > 0) && (
-                  <p className="text-xs text-muted-foreground">Без данных об источнике: открытий профилей — {stats.unknown.views}, попыток записаться — {stats.unknown.clicks}. В блоки трафика не включены.</p>
-                )}
-
-                {stats.registrations.total > 0 && (
-                  <div className="text-xs text-muted-foreground" data-testid="text-stats-reg-breakdown">
-                    Из них: специалистов — {stats.registrations.specialist}, клиентов — {stats.registrations.client}
-                  </div>
-                )}
-
-                <Card>
-                  <CardContent className="p-3">
-                    <div className="flex items-center gap-2 mb-2">
-                      <BarChart3 className="h-4 w-4 text-primary" />
-                      <span className="font-semibold text-sm">Топ профилей · самостоятельный трафик</span>
-                    </div>
-                    {stats.topProfiles.length === 0 ? (
-                      <div className="text-xs text-muted-foreground" data-testid="text-top-profiles-empty">Нет данных за период</div>
-                    ) : (
-                      <div className="space-y-1">
-                        {stats.topProfiles.map((p, i) => (
-                          <div key={`${p.id}-${i}`} className="flex items-center justify-between text-sm" data-testid={`row-top-profile-${p.id}`}>
-                            <span className="truncate mr-2">{i + 1}. {p.name}</span>
-                            <span className="font-semibold tabular-nums">{p.count}</span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </CardContent>
-                </Card>
-
                 <p className="text-[11px] text-muted-foreground leading-snug" data-testid="text-stats-note">
                   Заход — загрузка сайта без ссылки на отзыв или подтверждение визита. Уникальные браузеры считаются только среди этих заходов. Попытка записаться — нажатие кнопки, не подтверждённая запись.
                 </p>

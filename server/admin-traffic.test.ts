@@ -59,7 +59,14 @@ test('only app opens define unique browsers; split profile and booking traffic, 
     );
     assert.deepEqual([r.site_whatsapp,r.site_online,r.link_whatsapp,r.link_online,r.all_whatsapp,r.all_online].map(Number), [1,0,0,1,2,1]);
     assert.deepEqual([r.post_review_view, r.post_review_browse, r.post_review_rebook, r.post_review_share, r.post_review_install].map(Number), [1,1,1,1,1]);
-    assert.deepEqual(r.top_profiles, [{ id: 1, name: 'Test', count: 1 }]);
+    assert.deepEqual(r.top_profiles, [{ id: 1, name: 'Test', count: 3 }]);
+    await pool.query(`TRUNCATE analytics_events;
+      INSERT INTO specialists VALUES (2,'B'),(3,'C'),(4,'D');
+      INSERT INTO analytics_events(event_type,specialist_id,anon_id)
+        SELECT 'profile_view',id,'one-browser' FROM unnest(ARRAY[1,1,1,2,3,4]) AS id`);
+    const {rows:[legacy]} = await drizzle(pool).execute(trafficStats(sql`true`,sql`true`));
+    assert.equal(Number(legacy.unknown_views),6);
+    assert.deepEqual((legacy.top_profiles as {count:number}[]).map(p=>p.count),[3,1,1,1]);
   } finally {
     await pool.end();
     execFileSync('pg_ctl', ['-D', data, 'stop', '-m', 'immediate'], { stdio: 'ignore' });

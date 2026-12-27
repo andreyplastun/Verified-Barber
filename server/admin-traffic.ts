@@ -13,8 +13,8 @@ export function trafficStats(eventsPeriod: SQL, submittedPeriod: SQL) {
     SELECT * FROM human WHERE event_type='app_open' AND entry IS DISTINCT FROM 'review_link'
   ), top AS (
     SELECT specialist_id AS id, count(*)::int AS count FROM human
-    WHERE event_type='profile_view' AND entry='website' AND specialist_id IS NOT NULL
-    GROUP BY specialist_id ORDER BY count DESC, specialist_id LIMIT 10
+    WHERE event_type='profile_view'
+    GROUP BY specialist_id
   ) SELECT
     (SELECT count(*) FROM opens) AS app_opens,
     (SELECT count(DISTINCT nullif(trim(anon_id),'')) FROM opens) AS unique_visitors,
@@ -39,7 +39,7 @@ export function trafficStats(eventsPeriod: SQL, submittedPeriod: SQL) {
       WHERE ml.review_submitted_at IS NOT NULL AND ${submittedPeriod}
       AND EXISTS (SELECT 1 FROM analytics_events e WHERE e.magic_link_id=ml.id
         AND e.event_type='magic_link_opened' AND coalesce(e.user_agent,'') !~* ${botPattern})) AS wa_reviews,
-    (SELECT json_agg(json_build_object('id',t.id,'name',coalesce(s.name,'#'||t.id),'count',t.count)
+    (SELECT json_agg(json_build_object('id',t.id,'name',coalesce(s.name,'#'||t.id,'Профиль не указан'),'count',t.count)
       ORDER BY t.count DESC,t.id) FROM top t LEFT JOIN specialists s ON s.id=t.id) AS top_profiles
   FROM human`;
 }
