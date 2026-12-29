@@ -1,3 +1,9 @@
+import { drizzle } from "drizzle-orm/node-postgres";
+import { claimDueCloudReply } from "./wa-cloud-reply-policy";
+import {
+  recordCloudOptOut,
+  dispatchOptOutConfirmation,
+} from "./wa-opt-out-confirmation";
 import test from "node:test";
 import assert from "node:assert/strict";
 import pg from "pg";
@@ -56,7 +62,10 @@ test("review, visit and authentication parameters, languages, free replies only"
       type: "visit_confirmation",
       appointment,
     }).template!;
-    assert.equal(v.name, "visit_confirm_v1");
+    assert.equal(
+      v.name,
+      lang === "kk" ? "visit_confirm_kk_v2" : "visit_confirm_v1",
+    );
     assert.equal(v.language.code, lang);
     assert.match(body(v)[1], /15:00/);
     assert.deepEqual(body(v), ["Денис", body(v)[1], expected]);
@@ -428,6 +437,111 @@ test("HTTP webhook raw signatures, dedup, delivery ordering, race, retention and
     } finally {
       server.close();
     }
+    await t.test(
+      "Cloud STOP: first opt-out only, last sent language or inbound fallback, protected handoff",
+      async () => {
+        await pool.query(`CREATE TABLE wa_opt_outs(phone text unique);
+        CREATE TABLE specialists(phone text,whatsapp text);
+        CREATE TABLE app_config(key text,value text);
+        INSERT INTO app_config VALUES ('WA_SENDING_ENABLED','true');
+        ALTER TABLE wa_messages ALTER COLUMN status SET DEFAULT 'queued',
+          ADD COLUMN booking_id int, ADD COLUMN specialist_id int, ADD COLUMN review_link text,
+          ADD COLUMN message_text text, ADD COLUMN template_index int, ADD COLUMN max_attempts int,
+          ADD COLUMN scheduled_at timestamp, ADD COLUMN deadline timestamp, ADD COLUMN dedupe_key text;
+        CREATE UNIQUE INDEX stop_unique ON wa_messages(dedupe_key) WHERE dedupe_key IS NOT NULL`);
+        const db = drizzle(pool);
+        const ru = `Готово, вы отписались. Запросы отзывов от Rateus больше не придут.
+Rateus — рейтинг барберов по отзывам реальных клиентов. Выбрать мастера можно на rateus.kz`;
+        const kk = `Дайын, сіз жазылымнан бас тарттыңыз. Rateus-тан пікір сұраулары енді келмейді.
+Rateus — нақты клиенттердің пікірлері бойынша барберлер рейтингі. Шеберді rateus.kz сайтында таңдай аласыз`;
+        const add = async (
+          number: string,
+          id: string,
+          text = "СТОП",
+          age = 60,
+        ) => {
+          await pool.query(
+            `INSERT INTO wa_inbound(phone,provider_message_id,kind,text,received_at)
+          VALUES($1,$2,'text',$3,now()-$4*interval '1 second')`,
+            [number, id, text, age],
+          );
+          return () => recordCloudOptOut(pool, number, text, id);
+        };
+        const customer = "77000000001",
+          kaz = "77000000002",
+          fallback = "77000000003",
+          prior = "77000000004",
+          master = "77000000005",
+          expired = "77000000006";
+        await pool.query(
+          `INSERT INTO wa_messages(customer_phone,customer_name,review_link,message_type,status,sent_at) VALUES
+        ($1,'Иван','','primary','sent',now()),($2,'Иван','','primary','sent',now()-interval '1 hour'),
+        ('+'||$2,'Алексей','https://example.test/?lang=kz','primary','sent',now()),($2,'Иван','','primary','failed',now())`,
+          [customer, kaz],
+        );
+        const stop = await add(customer, "ru-stop");
+        assert.deepEqual((await Promise.all([stop(), stop()])).sort(), [
+          false,
+          true,
+        ]);
+        assert.equal(await (await add(customer, "another-stop"))(), false);
+        assert.equal(await (await add(kaz, "kk-stop"))(), true);
+        assert.equal(
+          await (
+            await add(fallback, "fallback", "СТОП, рақмет")
+          )(),
+          true,
+        );
+        await pool.query(`INSERT INTO wa_opt_outs VALUES($1)`, [prior]);
+        assert.equal(await (await add(prior, "prior"))(), false);
+        await pool.query(`INSERT INTO specialists(whatsapp) VALUES($1)`, [
+          "+" + master,
+        ]);
+        assert.equal(await (await add(master, "master"))(), false);
+        assert.equal(await (await add(expired, "old", "СТОП", 86401))(), false);
+        assert.equal(
+          (await pool.query("SELECT * FROM wa_opt_outs")).rowCount,
+          6,
+        );
+        await skipUnsupported(pool);
+        const queued =
+          await pool.query(`SELECT q.*,q.deadline=(i.received_at AT TIME ZONE 'UTC')+interval '24 hours' AS correct_deadline
+        FROM wa_messages q JOIN wa_inbound i ON q.dedupe_key='optout_confirm:'||i.provider_message_id
+        WHERE q.message_type='optout_confirm' AND q.status='queued' ORDER BY q.id`);
+        assert.deepEqual(
+          queued.rows.map((q) => q.message_text),
+          [ru, kk, kk],
+        );
+        assert.ok(
+          queued.rows.every((q) => q.correct_deadline && q.max_attempts === 1),
+        );
+        const send = async (text: string) => {
+          assert.equal(
+            cloudPayload(customer, { type: "autoreply", text }).text?.body,
+            ru,
+          );
+          return "wamid.stop";
+        };
+        const [q] = queued.rows;
+        assert.equal((await db.execute(claimDueCloudReply())).rows[0].id, q.id);
+        assert.equal(
+          (await dispatchOptOutConfirmation(pool, q.id, customer, send))
+            .providerId,
+          "wamid.stop",
+        );
+        assert.ok(
+          (await dispatchOptOutConfirmation(pool, q.id, customer, send))
+            .skipped,
+        );
+        await pool.query("INSERT INTO specialists(phone) VALUES($1)", [kaz]);
+        const next = (await db.execute(claimDueCloudReply())).rows[0];
+        assert.equal(
+          (await dispatchOptOutConfirmation(pool, Number(next.id), kaz, send))
+            .skipped,
+          "specialist",
+        );
+      },
+    );
   } finally {
     await pool.end();
     execFileSync("pg_ctl", ["-D", data, "stop", "-m", "immediate"], {

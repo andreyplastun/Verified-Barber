@@ -573,6 +573,7 @@ export async function processWaIncoming(messages: AssistBotMessage[], assistBotC
     }
     const result = await handleIncomingMessage(message.phone, message.text, {
       allowSpecialistVisitConfirmation: true,
+      cloudInboundId: waProvider() === "cloud" ? message.id : null,
     });
     processed++;
     optedOut ||= result.optedOut;

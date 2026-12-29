@@ -83,11 +83,11 @@ export function cloudPayload(phone: string, message: CloudMessage) {
     : language === "kk"
       ? "өтінішіңіз бойынша"
       : "по вашему обращению";
-  return template("visit_confirm_v1", language, [
-    message.specialistName,
-    moment,
-    link,
-  ]);
+  return template(
+    language === "kk" ? "visit_confirm_kk_v2" : "visit_confirm_v1",
+    language,
+    [message.specialistName, moment, link],
+  );
 }
 
 // Provider response bodies can echo credentials, login codes and recipients.
@@ -230,7 +230,7 @@ export function isCloudPause(error: unknown) {
 class CloudPaused extends Error {}
 export async function skipUnsupported(db: Pick<import("pg").Pool, "query">) {
   await db.query(`UPDATE wa_messages SET status='skipped',skip_reason='no_cloud_template'
-    WHERE status='queued' AND message_type NOT IN ('primary','visit_confirmation','autoreply');
+    WHERE status='queued' AND message_type NOT IN ('primary','visit_confirmation','autoreply','optout_confirm');
     WITH skipped AS (UPDATE specialist_reminders SET status='skipped',skip_reason='cloud_template_pending'
       WHERE status='queued' RETURNING id,reminder_type)
     UPDATE rateus_private.claim_invites SET finished_at=now(),response='cloud_template_pending'
@@ -245,7 +245,8 @@ export async function releaseCloudClaim(
 ) {
   if (!(error instanceof Error) || !isCloudPause(error)) return false;
   await db.query(
-    `UPDATE wa_messages SET status='queued',sending_started_at=NULL,last_error=$2
+    `UPDATE wa_messages SET status='queued',sending_started_at=NULL,last_error=$2,
+      attempts=CASE WHEN message_type='optout_confirm' THEN 0 ELSE attempts END
     WHERE id=$1 AND status='sending'`,
     [id, error.message],
   );

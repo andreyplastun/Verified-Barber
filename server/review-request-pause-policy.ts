@@ -10,6 +10,7 @@ export type WaSendMessageType =
   | "reminder"
   | "visit_confirmation"
   | "autoreply"
+  | "optout_confirm"
   | "payment_request"
   | "specialist_reminder";
 

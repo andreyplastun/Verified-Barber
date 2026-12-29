@@ -1727,7 +1727,7 @@ export default function AdminDashboard() {
                         <div className="flex items-center gap-2 text-xs text-muted-foreground">
                           <span>{msg.customerPhone}</span>
                           <span>•</span>
-                          <span>{msg.messageType === "primary" ? "Основное" : "Напоминание"}</span>
+                          <span>{msg.messageType === "optout_confirm" ? "Подтверждение отписки" : msg.messageType === "primary" ? "Основное" : "Напоминание"}</span>
                           {msg.priority >= 100 && (
                             <>
                               <span>•</span>

@@ -1,3 +1,4 @@
+import { recordCloudOptOut, dispatchOptOutConfirmation } from './wa-opt-out-confirmation';
 import { isOptOutMessage } from "./wa-opt-out";
 export { isOptOutMessage } from "./wa-opt-out";
 import { claimDueCloudReply, replyWindowOpen, usesOutboundSlot } from './wa-cloud-reply-policy';
@@ -615,7 +616,7 @@ export async function testAssistBotConnection(): Promise<{ success: boolean; sta
 export async function handleIncomingMessage(
   phone: string,
   text: string,
-  options: { allowSpecialistVisitConfirmation?: boolean } = {},
+  options: { allowSpecialistVisitConfirmation?: boolean; cloudInboundId?: string | null } = {},
 ): Promise<{
   optedOut: boolean;
   specialistVisitDecision: "confirmed" | "ignored";
@@ -631,7 +632,17 @@ export async function handleIncomingMessage(
   }
   if (isOptOutMessage(text)) {
     const cleanPhone = phone.replace(/\D/g, "");
-    await storage.addWaOptOut(cleanPhone);
+    if (options.cloudInboundId && waProvider() === 'cloud' && process.env.WA_AUTOREPLY_ENABLED === 'true') {
+      try {
+        if (await recordCloudOptOut(pool, cleanPhone, text, options.cloudInboundId)) wakeQueue();
+      } catch {
+        // A confirmation failure must never prevent the opt-out itself.
+        await storage.addWaOptOut(cleanPhone);
+        console.error('[WA_OPT_OUT] Не удалось подготовить подтверждение отписки');
+      }
+    } else {
+      await storage.addWaOptOut(cleanPhone);
+    }
     console.log(`[WA_OPT_OUT] Incoming phone opted out`);
     return { optedOut: true, specialistVisitDecision: "ignored" };
   }
@@ -1083,7 +1094,7 @@ async function doSend(msg: typeof waMessages.$inferSelect, source: string = "que
     return false;
   }
   const useCloud = waProvider() === 'cloud';
-  if (useCloud && !['primary','visit_confirmation','autoreply'].includes(msg.messageType)) {
+  if (useCloud && !['primary','visit_confirmation','autoreply','optout_confirm'].includes(msg.messageType)) {
     await storage.markWaMessageSkipped(msg.id, 'no_cloud_template');
     return false;
   }
@@ -1099,6 +1110,21 @@ async function doSend(msg: typeof waMessages.$inferSelect, source: string = "que
   }
 
   try {
+    if (msg.messageType === 'optout_confirm') {
+      if (!useCloud || process.env.WA_AUTOREPLY_ENABLED !== 'true') {
+        await storage.markWaMessageSkipped(msg.id, 'disabled');
+        return false;
+      }
+      const result = await dispatchOptOutConfirmation(phoneLockClient, msg.id, msg.customerPhone,
+        async text => (await cloud.send(msg.customerPhone, {type:'autoreply', text})).id);
+      if (result.skipped) {
+        await storage.markWaMessageSkipped(msg.id, result.skipped);
+        return false;
+      }
+      acceptedId = result.providerId;
+      await storage.markWaMessageSent(msg.id, acceptedId);
+      return true;
+    }
     // A solicited chat reply must not be blocked by its own outbound invitation.
     const scoreId = msg.messageType === 'autoreply' ? scoreRequestId(msg.dedupeKey) : null;
     // The 20h cold-contact delay is not a reply debounce. Replies still use
@@ -1237,6 +1263,11 @@ async function doSend(msg: typeof waMessages.$inferSelect, source: string = "que
       return true;
     }
     if (await releaseCloudClaim(phoneLockClient, msg.id, err)) return false;
+    if (msg.messageType === 'optout_confirm') {
+      await phoneLockClient.query(`UPDATE wa_messages SET status='failed',sending_started_at=NULL,last_error=$2
+        WHERE id=$1 AND status='sending'`, [msg.id, err instanceof CloudError ? err.message : 'optout_confirm_error']);
+      return false;
+    }
     if (err instanceof CloudError && !err.retryable) {
       await storage.markWaMessageFailed(msg.id,err.message);
       return false;
@@ -1500,6 +1531,12 @@ async function runWaWorkerLoop(): Promise<void> {
   }
   console.log("[WA_WORKER] Acquired global dispatcher lease");
 
+  // Never replay a queued Meta-only confirmation through AssistBot after rollback.
+  if (waProvider() === 'assistbot') {
+    await dispatcherClient.query(`UPDATE wa_messages SET status='skipped',skip_reason='cloud_only'
+      WHERE status='queued' AND message_type='optout_confirm'`).catch(() =>
+      console.error('[WA_WORKER] Не удалось снять подтверждения Meta с очереди'));
+  }
   let maintenanceAt = 0;
   while (true) {
     try {

@@ -549,7 +549,7 @@ export const waMessages = pgTable("wa_messages", {
   customerName: text("customer_name").notNull(),
   specialistName: text("specialist_name").notNull(),
   reviewLink: text("review_link").notNull(),
-  messageType: text("message_type", { enum: ["primary", "reminder", "visit_confirmation", "autoreply"] }).notNull(),
+  messageType: text("message_type", { enum: ["primary", "reminder", "visit_confirmation", "autoreply", "optout_confirm"] }).notNull(),
   status: text("status", { enum: ["queued", "sending", "sent", "failed", "skipped"] }).default("queued").notNull(),
   templateIndex: integer("template_index").notNull(),
   messageText: text("message_text").notNull(),

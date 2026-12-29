@@ -1,7 +1,7 @@
 import { sql, type SQLWrapper } from "drizzle-orm";
 
 export type FirstVisitStatus = "unknown" | "confirmed_new" | "confirmed_returning";
-export type DispatchMessageType = "primary" | "reminder" | "visit_confirmation" | "autoreply";
+export type DispatchMessageType = "primary" | "reminder" | "visit_confirmation" | "autoreply" | "optout_confirm";
 
 export interface DispatchCandidateShape {
   id: number;
@@ -41,7 +41,7 @@ export function getDispatchTier(
   if (candidate.messageType === "visit_confirmation"
     && (candidate.manualPresenceVersion === 1 || candidate.bookingSource === "rateus_client")) return 0;
   // Requested replies precede review requests but still use ordinary capacity.
-  if (candidate.messageType === "autoreply") return 1;
+  if (candidate.messageType === "autoreply" || candidate.messageType === "optout_confirm") return 1;
   if (isConfirmedPriorityCandidate(candidate)) return 2;
   if (candidate.messageType === "primary") return 3;
   return 4;
@@ -59,6 +59,7 @@ export function dispatchTierSql(
   const salonLink = bookingSource ? sql` OR ${bookingSource} = 'rateus_client'` : sql``;
   return sql`CASE
     WHEN ${messageType} = 'visit_confirmation' AND (${manualPresenceVersion} = 1${salonLink}) THEN 0
+    WHEN ${messageType} = 'optout_confirm' THEN 1
     WHEN ${messageType} = 'autoreply' THEN 1
     WHEN ${messageType} = 'primary' AND ${priority} >= ${newClientPriority}
       AND ${firstVisitStatus} = 'confirmed_new' THEN 2

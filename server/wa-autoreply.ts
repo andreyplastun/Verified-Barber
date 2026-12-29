@@ -9,7 +9,7 @@ export const AUTO_REPLY_KZ = 'Сәлеметсіз бе! Бұл Rateus — ше�
 const replies = { ru: AUTO_REPLY_RU, kz: AUTO_REPLY_KZ };
 type Lang = keyof typeof replies;
 type Incoming = Pick<AssistBotMessage, 'phone' | 'text' | 'direction' | 'personalText'>;
-const kazakh = /[әғқңөұүһі]|(?:^|[^\p{L}])(?:сәлем|сәлеметсіз|жазыңызшы|жазып|рахмет)(?!\p{L})/iu;
+export const kazakh = /[әғқңөұүһі]|(?:^|[^\p{L}])(?:сәлем|сәлеметсіз|жазыңызшы|жазып|рахмет)(?!\p{L})/iu;
 const acknowledgement = /^(?:спасибо|спс|благодарю|рахмет|рақмет|окей|okay|ок|ok|да|нет|иә|жоқ|хорошо|понятно|поняла?|жақсы)$/iu;
 
 export function decideAutoReply(message: Incoming, enabled: boolean, specialist: boolean,
