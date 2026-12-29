@@ -1,6 +1,6 @@
 import {isPublishedReview} from "@shared/review-visibility";
 import { useRoute, Link } from "wouter";
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { useSpecialist } from "@/hooks/use-specialists";
 import { RatingStars } from "@/components/RatingStars";
 import { ChevronLeft, User, ShieldCheck, Info } from "lucide-react";
@@ -14,15 +14,28 @@ export default function SpecialistReviews() {
   // Use the same hook as SpecialistProfile for consistency
   const { data: specialist, isLoading: loadingSpecialist } = useSpecialist(id);
 
-  // Fetch reviews - need custom queryFn since default joins queryKey as URL path
-  const { data: reviews = [], isLoading: loadingReviews } = useQuery<Review[]>({
+  // Reviews load in pages of 20 (newest first); the total comes in X-Total-Count.
+  const {
+    data: reviewPages,
+    isLoading: loadingReviews,
+    hasNextPage,
+    fetchNextPage,
+    isFetchingNextPage,
+  } = useInfiniteQuery<{ items: Review[]; total: number }, Error, { pages: { items: Review[]; total: number }[] }, (string | number)[], number>({
     queryKey: ["/api/reviews", "specialistId", id],
-    queryFn: async () => {
-      const res = await fetch(`/api/reviews?specialistId=${id}`, {
+    initialPageParam: 0,
+    queryFn: async ({ pageParam }) => {
+      const res = await fetch(`/api/reviews?specialistId=${id}&limit=20&offset=${pageParam}`, {
         credentials: "include"
       });
       if (!res.ok) throw new Error("Failed to fetch reviews");
-      return res.json();
+      const items: Review[] = await res.json();
+      const total = Number(res.headers.get("X-Total-Count")) || items.length;
+      return { items, total };
+    },
+    getNextPageParam: (lastPage, allPages) => {
+      const loaded = allPages.reduce((sum, page) => sum + page.items.length, 0);
+      return lastPage.items.length > 0 && loaded < lastPage.total ? loaded : undefined;
     },
     enabled: !!id,
   });
@@ -33,10 +46,9 @@ export default function SpecialistReviews() {
     return <div className="min-h-screen bg-background animate-pulse" />;
   }
 
-  const publicReviews = reviews.filter(isPublishedReview);
-  const sortedReviews = [...publicReviews].sort((a, b) => 
-    new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime()
-  );
+  const loadedReviews = (reviewPages?.pages ?? []).flatMap(page => page.items);
+  const totalReviews = reviewPages?.pages[0]?.total ?? loadedReviews.length;
+  const publicReviews = loadedReviews.filter(isPublishedReview);
 
   const getOrdinal = (n: number) => {
     const s = ["th", "st", "nd", "rd"];
@@ -78,7 +90,7 @@ export default function SpecialistReviews() {
           </div>
         ) : (
           publicReviews.map((review) => {
-            const visitNumber = sortedReviews.findIndex(r => r.id === review.id) + 1;
+            const visitNumber = totalReviews - loadedReviews.findIndex(r => r.id === review.id);
             const displayName = !review.showName 
               ? "Аноним" 
               : (review.customerName.includes('@') 
@@ -166,6 +178,17 @@ export default function SpecialistReviews() {
               </div>
             );
           })
+        )}
+        {hasNextPage && (
+          <button
+            type="button"
+            onClick={() => fetchNextPage()}
+            disabled={isFetchingNextPage}
+            className="w-full py-3 rounded-2xl bg-secondary text-sm font-medium hover:bg-secondary/80 disabled:opacity-60"
+            data-testid="button-load-more-reviews"
+          >
+            {isFetchingNextPage ? "Загрузка…" : "Показать ещё"}
+          </button>
         )}
       </div>
     </div>
