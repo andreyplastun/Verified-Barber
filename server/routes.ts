@@ -66,6 +66,7 @@ import { getAssistBotDiagnostics, recordAssistBotDiagnostic } from "./assistbot-
 import { enqueueAutoReply, handleAutoReply, isSpecialistPhone } from './wa-autoreply';
 import { parseAssistBotPayload, type AssistBotMessage } from "./assistbot-payload";
 import { requireAuthenticatedAdminUserId } from "./admin-enquiry-security";
+import { limitReviewReads, pageReviews } from "./review-showcase";
 import {
   AssistbotConnectionError,
   acknowledgeUnknownAssistbotConnectionRequest,
@@ -1901,7 +1902,7 @@ export async function registerRoutes(
   });
 
   // Get reviews by specialistId query parameter (for specialist dashboard)
-  app.get("/api/reviews", async (req, res) => {
+  app.get("/api/reviews", limitReviewReads, async (req, res) => {
     res.vary("Authorization");res.set("Cache-Control","private, no-store");
     const specialistId = Number(req.query.specialistId);
     const viewerUserId = req.headers["x-user-id"] as string | undefined;
@@ -1934,10 +1935,12 @@ export async function registerRoutes(
     const visibleReviews = viewerRole === 'admin' ? reviews : reviews.filter(r => !(r as any).isPrivate);
     const maskedReviews = maskReviewsForViewer(visibleReviews, viewerRole, viewerUserId);
     console.log(`[DEBUG] After masking, reviews with hidden names: ${maskedReviews.filter(r => r.customerName === 'Аноним').length}`);
-    res.json(maskedReviews);
+    const page = pageReviews(maskedReviews, req.query, viewerRole);
+    res.set("X-Total-Count", String(page.total));
+    res.json(page.items);
   });
 
-  app.get(api.reviews.list.path, async (req, res) => {
+  app.get(api.reviews.list.path, limitReviewReads, async (req, res) => {
     res.vary("Authorization");res.set("Cache-Control","private, no-store");
     const id = Number(req.params.id);
     if (isNaN(id)) {
@@ -1964,7 +1967,9 @@ export async function registerRoutes(
     // Private reviews ("сообщить только сервису") are visible only to admins
     const visibleReviews = viewerRole === 'admin' ? reviews : reviews.filter(r => !r.isPrivate);
     const maskedReviews = maskReviewsForViewer(visibleReviews, viewerRole, viewerUserId);
-    res.json(maskedReviews);
+    const page = pageReviews(maskedReviews, req.query, viewerRole);
+    res.set("X-Total-Count", String(page.total));
+    res.json(page.items);
   });
 
   // Get review by booking ID - for the author to edit their own review

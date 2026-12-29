@@ -15,13 +15,19 @@ function searchEligible({ lastReviewAt }: ReviewDate) {
 }
 
 const origin = 'https://rateus.kz';
-const bots = ['*', 'GPTBot', 'OAI-SearchBot', 'ChatGPT-User', 'ClaudeBot', 'Claude-SearchBot',
-  'Claude-User', 'PerplexityBot', 'Google-Extended', 'Googlebot', 'Bingbot'];
+// Search and user-triggered agents may read the public showcase and send people to Rateus.
+const bots = ['*', 'OAI-SearchBot', 'ChatGPT-User', 'Claude-SearchBot', 'Claude-User',
+  'PerplexityBot', 'Googlebot', 'Bingbot'];
+// Crawlers that collect data to train models are closed entirely.
+export const trainingBots = ['GPTBot', 'ClaudeBot', 'anthropic-ai', 'Google-Extended', 'CCBot',
+  'Bytespider', 'Applebot-Extended', 'Meta-ExternalAgent', 'cohere-ai', 'Diffbot'];
 const closed = ['/api/', '/admin', '/admin-dashboard', '/login', '/reset-password', '/r/',
   '/review/', '/reviews', '/visit-confirm/', '/claim/', '/book/', '/specialist-dashboard', '/specialist-onboarding'];
 // Named agents do not inherit the wildcard group's restrictions.
-export const robots = bots.map(bot => [`User-agent: ${bot}`, 'Allow: /',
-  ...closed.map(path => `Disallow: ${path}`)].join('\n')).join('\n\n') + `\n\nSitemap: ${origin}/sitemap.xml\n`;
+export const robots = [
+  ...bots.map(bot => [`User-agent: ${bot}`, 'Allow: /', ...closed.map(path => `Disallow: ${path}`)].join('\n')),
+  ...trainingBots.map(bot => `User-agent: ${bot}\nDisallow: /`),
+].join('\n\n') + `\n\nSitemap: ${origin}/sitemap.xml\n`;
 
 export function installNoIndex(app: Express) {
   app.use((req, res, next) => {
@@ -352,7 +358,7 @@ export function installSeo(app: Express, index: string, source: SeoSource) {
   const unavailable = (res: Response) => {
     res.vary('User-Agent').set('Cache-Control', 'no-store');
     const ua = res.req.get('user-agent')?.toLowerCase() ?? '';
-    const crawler = bots.slice(1).some(bot => ua.includes(bot.toLowerCase())) ||
+    const crawler = [...bots.slice(1), ...trainingBots].some(bot => ua.includes(bot.toLowerCase())) ||
       /perplexity-user|google-inspectiontool|googleother|applebot|yandexbot|duckduckbot|baiduspider|facebookexternalhit|twitterbot/i.test(ua);
     if (!crawler) return res.status(200).type('html').send(index);
     return res.status(503).set('Retry-After', '60').type('text').send('Сервис временно недоступен');

@@ -94,12 +94,20 @@ test('robots repeats every restriction for wildcard and named crawlers', async t
   assert.match(res.headers.get('content-type')!, /^text\/plain/);
   const text = await res.text();
   assert.ok(text.includes('Sitemap: https://rateus.kz/sitemap.xml'));
-  for (const bot of ['*','GPTBot','OAI-SearchBot','ChatGPT-User','ClaudeBot','Claude-SearchBot','Claude-User','PerplexityBot','Google-Extended','Googlebot','Bingbot']) {
+  for (const bot of ['*','OAI-SearchBot','ChatGPT-User','Claude-SearchBot','Claude-User','PerplexityBot','Googlebot','Bingbot']) {
     const group = text.split('\n\n').find(g => g.startsWith(`User-agent: ${bot}\nAllow: /\n`));
     assert.ok(group, bot);
     for (const path of ['/api/','/admin','/admin-dashboard','/login','/reset-password','/r/','/review/','/reviews','/visit-confirm/','/claim/','/book/','/specialist-dashboard','/specialist-onboarding']) {
       assert.ok(group.split('\n').includes(`Disallow: ${path}`));
     }
+  }
+});
+
+test('robots closes model-training crawlers completely', async t => {
+  const get = await fixture(t);
+  const text = await (await get('/robots.txt')).text();
+  for (const bot of ['GPTBot','ClaudeBot','anthropic-ai','Google-Extended','CCBot','Bytespider','Applebot-Extended']) {
+    assert.ok(text.split('\n\n').includes(`User-agent: ${bot}\nDisallow: /`), bot);
   }
 });
 
