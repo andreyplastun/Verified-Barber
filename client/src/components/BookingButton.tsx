@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Calendar, Instagram, Phone } from "lucide-react";
 import { FaWhatsapp } from "react-icons/fa";
 import { OnlineBookingDialog } from "@/components/OnlineBookingDialog";
+import { whatsappDigits } from "@shared/whatsapp-link";
 
 type Channel = "booking_url" | "whatsapp" | "instagram" | "phone";
 
@@ -28,7 +29,7 @@ interface BookingButtonProps {
 const WA_TEXT = "Здравствуйте! Нашёл(а) ваш профиль на Rateus. Хочу записаться.";
 
 function buildWaLink(phone: string, text = WA_TEXT): string {
-  const clean = phone.replace(/\D/g, "");
+  const clean = whatsappDigits(phone);
   return `https://wa.me/${clean}?text=${encodeURIComponent(text)}`;
 }
 
