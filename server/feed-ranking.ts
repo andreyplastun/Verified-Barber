@@ -4,8 +4,13 @@ export const PRIOR_MEAN = 4.8;
 export const PRIOR_WEIGHT = 10;
 export const HALF_LIFE_TAU_DAYS = 45;
 export const LOOKBACK_DAYS = 90;
-export const ACTIVITY_SATURATION_K = 3;
-export const ACTIVITY_WEIGHT = 0.6;
+// Activity is a gentle bonus, not the main driver: with nearly every barber at 5.0
+// stars, a steeper bonus let a single review move a profile several places.
+export const ACTIVITY_SATURATION_K = 5;
+export const ACTIVITY_WEIGHT = 0.4;
+// Scores closer than this are treated as equal, so tiny differences do not reorder
+// the feed from one day to the next. Ties fall back to review count, then id.
+export const SCORE_STEP = 0.1;
 
 // Share the trust criteria, not the ranking window. Only the latest aggregate
 // timestamp leaves the server; individual activity rows stay server-side.
@@ -67,7 +72,8 @@ export function rankCityFeed<T extends Profile & { activitySum: number }>(profil
 
 function sortFeed<T extends Profile>(profiles: T[], score: (profile: T) => number): T[] {
   return profiles.map(profile => ({ profile, score: score(profile) }))
-    .sort((a, b) => b.score - a.score ||
+    .map(row => ({ ...row, bucket: Math.round(row.score / SCORE_STEP) }))
+    .sort((a, b) => b.bucket - a.bucket ||
       b.profile.validReviewCount - a.profile.validReviewCount || a.profile.id - b.profile.id)
     .map(row => row.profile);
 }
