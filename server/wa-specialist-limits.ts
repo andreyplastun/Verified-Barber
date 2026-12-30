@@ -44,6 +44,16 @@ export function withinSpecialistLimit(type: SQLWrapper, specialistId: SQLWrapper
   ))`;
 }
 
+// Within one dispatch tier the queue is oldest-deadline-first. Barbers who already
+// have many trusted reviews are treated as if their request had a later deadline
+// (+1 hour per review, capped at 100), so barbers with fewer reviews go slightly
+// ahead but nobody starves: any request still wins after waiting long enough.
+export const REVIEW_DELAY_CAP = 100;
+export function fairDeadline(type: SQLWrapper, reviews: SQLWrapper, deadline: SQLWrapper) {
+  return sql`COALESCE(${deadline}, '2099-01-01'::timestamp)
+    + CASE WHEN ${type}='primary' THEN LEAST(COALESCE(${reviews},0), ${REVIEW_DELAY_CAP}) * interval '1 hour' ELSE interval '0' END`;
+}
+
 export function growthOrder(type: SQLWrapper, reviews: SQLWrapper) {
   return sql`CASE WHEN ${type}='primary' AND ${reviews}<20 THEN 0 ELSE 1 END`;
 }
