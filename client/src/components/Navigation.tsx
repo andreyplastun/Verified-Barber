@@ -52,7 +52,7 @@ export function Navigation() {
 
   return (
     <>
-      <nav className="fixed bottom-0 left-0 right-0 z-50 bg-background/80 backdrop-blur-lg border-t border-white/5 pb-safe">
+      <nav className="fixed bottom-0 left-0 right-0 z-50 bg-background/80 backdrop-blur-lg border-t border-white/5 pb-safe [transform:translate3d(0,0,0)] [-webkit-backface-visibility:hidden]">
         <div className="flex justify-around items-center h-16 max-w-md mx-auto px-4">
           {navItems.map((item) => {
             const isActive = location === item.href;
