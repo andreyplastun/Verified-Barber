@@ -47,7 +47,8 @@ export function classifyReviewReply(raw: unknown): Score {
     kind = x >= 9 ? 'high' : x >= 7 ? 'mid' : x <= 3 ? 'low' : 'neutral';
   } else if (x >= 11) {
     score = Math.min(x / 10, 10);
-    kind = x >= 85 ? 'high' : x >= 70 ? 'mid' : x < 30 ? 'low' : 'neutral';
+    // 11-19 is far more likely an overshoot of the 10-point scale ("11", "15") than a real 1-2 percent score.
+    kind = x >= 85 ? 'high' : x >= 70 ? 'mid' : x < 30 && x >= 20 ? 'low' : 'neutral';
   } else return neutral;
   if ((good && kind === 'low') || (bad && kind !== 'low')) kind = 'neutral';
   return { class: kind, parsed_score10: score };
