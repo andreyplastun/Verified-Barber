@@ -108,6 +108,28 @@ test("review, visit and authentication parameters, languages, free replies only"
   );
   assert.throws(() => cloudPayload(phone, { type: "reminder" } as any));
 });
+test("specialist reminder templates carry name and visit count", () => {
+  const phone = "77011234567";
+  const p = cloudPayload(phone, {
+    type: "specialist_reminder",
+    template: "specialist_finish_visit_v2",
+    params: ["Эльдар", "2"],
+  }) as any;
+  assert.equal(p.type, "template");
+  assert.equal(p.template.name, "specialist_finish_visit_v2");
+  assert.equal(p.template.language.code, "ru");
+  assert.deepEqual(
+    p.template.components[0].parameters.map((v: any) => v.text),
+    ["Эльдар", "2"],
+  );
+  assert.throws(() =>
+    cloudPayload(phone, {
+      type: "specialist_reminder",
+      template: "specialist_no_reviews_v2",
+      params: [" "],
+    }),
+  );
+});
 test("safe errors, retry policy, credentials stop sending, rollback does not hit Graph", async () => {
   for (const code of [
     100,
