@@ -5712,14 +5712,19 @@ ${magicLink}`;
       const dateCol = (col: string) =>
         sql`(${sql.raw(col)} AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Almaty')::date ${cmp}`;
       const aeCond = dateCol('created_at');
+      // users.created_at and reviews.created_at are timestamptz: the UTC->Almaty
+      // double conversion above shifts them 5 hours back and puts a review left
+      // just after midnight into the previous day.
+      const tzCol = (col: string) =>
+        sql`(${sql.raw(col)} AT TIME ZONE 'Asia/Almaty')::date ${cmp}`;
 
       const visits = await db.execute(trafficStats(aeCond, dateCol('ml.review_submitted_at')));
       const registrations = await db.execute(sql`
         SELECT role, COUNT(*) AS cnt FROM users
-        WHERE ${dateCol('created_at')} GROUP BY role
+        WHERE ${tzCol('created_at')} GROUP BY role
       `);
       const reviewsCount = await db.execute(sql`
-        SELECT COUNT(*) AS cnt FROM reviews WHERE ${dateCol('created_at')}
+        SELECT COUNT(*) AS cnt FROM reviews WHERE ${tzCol('created_at')}
       `);
 
       const regByRole = Object.fromEntries(
