@@ -14,6 +14,11 @@ export type CloudMessage =
       appointment?: Date | null;
     }
   | { type: "login_code"; code: string; lang: "ru" | "kk" }
+  | {
+      type: "specialist_reminder";
+      template: "specialist_no_reviews_v2" | "specialist_finish_visit_v2";
+      params: string[];
+    }
   | { type: "autoreply"; text: string };
 
 export function cloudPayload(phone: string, message: CloudMessage) {
@@ -63,6 +68,10 @@ export function cloudPayload(phone: string, message: CloudMessage) {
         },
       ],
     );
+  if (message.type === "specialist_reminder") {
+    if (message.params.some((value) => !value.trim())) throw new CloudError(100);
+    return template(message.template, "ru", message.params);
+  }
   if (message.type !== "primary" && message.type !== "visit_confirmation")
     throw new CloudError(100);
   const language = waLanguage(message.customerName, message.reviewLink);
@@ -232,7 +241,7 @@ export async function skipUnsupported(db: Pick<import("pg").Pool, "query">) {
   await db.query(`UPDATE wa_messages SET status='skipped',skip_reason='no_cloud_template'
     WHERE status='queued' AND message_type NOT IN ('primary','visit_confirmation','autoreply','optout_confirm');
     WITH skipped AS (UPDATE specialist_reminders SET status='skipped',skip_reason='cloud_template_pending'
-      WHERE status='queued' RETURNING id,reminder_type)
+      WHERE status='queued' AND reminder_type NOT IN ('no_reviews','uncompleted_visits') RETURNING id,reminder_type)
     UPDATE rateus_private.claim_invites SET finished_at=now(),response='cloud_template_pending'
       WHERE finished_at IS NULL AND reminder_id IN(SELECT id FROM skipped WHERE reminder_type='claim_invite')`);
 }

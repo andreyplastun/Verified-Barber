@@ -25,6 +25,7 @@ const FRESH_MIN_DAYS_BETWEEN = 1;
 const MAX_PROFILE_REMINDERS = 3; // profile/first-visit nudges capped at 3 total
 const MAX_CLAIM_REMINDERS = 3; // claim-ownership nudges capped at 3 total
 const MAX_UNCOMPLETED_REMINDERS = 4; // "finish your visits" nudges capped at 4 total
+const MAX_NO_REVIEWS_REMINDERS = 3; // "profile ready, no reviews yet" nudges capped at 3 total
 
 type ReminderType = Exclude<SpecialistReminderType, "inactive" | "claim_approved" | "claim_invite">;
 
@@ -42,6 +43,8 @@ interface Candidate {
   owner_user_id: string | null;
   booking_count: number;
   uncompleted_count: number;
+  trusted_reviews_total: number;
+  from_salon: boolean;
 }
 
 function almatyHour(): number {
@@ -108,7 +111,7 @@ function isFresh(c: Candidate): boolean {
   return Date.now() - new Date(c.owner_created_at).getTime() < FRESH_DAYS * DAY_MS;
 }
 
-function segmentFor(c: Candidate): { type: ReminderType; missing: string[] } | null {
+export function segmentFor(c: Candidate): { type: ReminderType; missing: string[] } | null {
   // Highest priority: profiles nobody owns yet (imported / admin-created).
   // Until claimed, the dashboard-based nudges (photo/visit) are useless because
   // the specialist can't edit anything, so claim preempts everything else.
@@ -119,6 +122,10 @@ function segmentFor(c: Candidate): { type: ReminderType; missing: string[] } | n
   // Self-created visits that already happened but were never marked completed:
   // the specialist is waiting for reviews that will never arrive.
   if (c.uncompleted_count > 0) return { type: "uncompleted_visits", missing };
+  // Profile is ready and the specialist has tried the flow, but no client has
+  // reviewed yet. Salon (Altegio) barbers get their visits automatically, so the
+  // "add a client and complete the visit" instructions only fit self-registered ones.
+  if (!c.from_salon && Number(c.trusted_reviews_total || 0) === 0) return { type: "no_reviews", missing };
   return null;
 }
 
@@ -147,6 +154,9 @@ function buildMessage(type: ReminderType, missing: string[], specialistId: numbe
   if (type === "uncompleted_visits") {
     const link = `${BASE_URL}/specialist-dashboard`;
     return `У вас есть визиты, ожидающие отметки о завершении. Отметьте их, чтобы клиентам ушёл запрос на отзыв:\n${link}`;
+  }
+  if (type === "no_reviews") {
+    return `Ваш профиль на Rateus готов, но отзывов пока нет. Клиент получает ссылку на отзыв после того, как вы завершите его визит. Как это сделать:\n1. Откройте кабинет: ${BASE_URL}/specialist-dashboard\n2. Впишите имя и телефон клиента и нажмите «Добавить клиента».\n3. После стрижки нажмите «Завершить визит». Клиенту придёт сообщение со ссылкой на отзыв.\nБез завершения визита ссылка не отправляется.`;
   }
   throw new Error(`Unknown specialist reminder type: ${type}`);
 }
@@ -240,7 +250,9 @@ async function runSpecialistReminderScanImpl(): Promise<void> {
                AND b.status NOT IN ('completed', 'cancelled')
                 AND b.visit_confirmation_status IS NULL
                AND b.appointment_time < now()
-           )::int AS uncompleted_count
+           )::int AS uncompleted_count,
+           COALESCE(s.trusted_reviews_total, 0)::int AS trusted_reviews_total,
+           (s.altegio_staff_id IS NOT NULL OR s.booking_staff_id IS NOT NULL) AS from_salon
     FROM specialists s
     LEFT JOIN users u ON u.id::text = s.owner_user_id::text
     LEFT JOIN bookings b ON b.specialist_id = s.id
@@ -256,6 +268,7 @@ async function runSpecialistReminderScanImpl(): Promise<void> {
       MAX(sent_at) FILTER (WHERE status = 'sent') AS last_sent,
       COUNT(*) FILTER (WHERE status = 'sent' AND reminder_type = 'claim_ownership') AS claim_sent,
       COUNT(*) FILTER (WHERE status = 'sent' AND reminder_type = 'uncompleted_visits') AS uncompleted_sent,
+      COUNT(*) FILTER (WHERE status = 'sent' AND reminder_type = 'no_reviews') AS no_reviews_sent,
       COUNT(*) FILTER (WHERE status = 'sent' AND reminder_type IN ('profile_incomplete', 'no_first_visit')) AS profile_sent
     FROM specialist_reminders
     GROUP BY specialist_id
@@ -281,6 +294,7 @@ async function runSpecialistReminderScanImpl(): Promise<void> {
     if (f?.last_sent && now - new Date(f.last_sent).getTime() < gapDays * DAY_MS) continue;
     if (type === "claim_ownership" && Number(f?.claim_sent || 0) >= MAX_CLAIM_REMINDERS) continue;
     if (type === "uncompleted_visits" && Number(f?.uncompleted_sent || 0) >= MAX_UNCOMPLETED_REMINDERS) continue;
+    if (type === "no_reviews" && Number(f?.no_reviews_sent || 0) >= MAX_NO_REVIEWS_REMINDERS) continue;
     if ((type === "profile_incomplete" || type === "no_first_visit") && Number(f?.profile_sent || 0) >= MAX_PROFILE_REMINDERS) continue;
 
     // WA reminders go out over WhatsApp, so target the contact phone if set,

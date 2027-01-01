@@ -5,6 +5,7 @@ export type SpecialistReminderType =
   | "profile_incomplete"
   | "no_first_visit"
   | "uncompleted_visits"
+  | "no_reviews"
   | "inactive";
 
 export const SPECIALIST_REMINDER_DAILY_LIMIT = 10;
