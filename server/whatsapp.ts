@@ -5,7 +5,7 @@ import { claimDueCloudReply, replyWindowOpen, usesOutboundSlot } from './wa-clou
 import { cloud, waProvider, CloudError, releaseCloudClaim, skipUnsupported } from './wa-cloud';
 import { isKazakhName, isNonDeclinable, toDative } from './wa-language';
 export { toDative } from './wa-language';
-import { ensureSpecialistLimits, withinSpecialistLimit, growthOrder } from "./wa-specialist-limits";
+import { ensureSpecialistLimits, withinSpecialistLimit, growthOrder, fairDeadline } from "./wa-specialist-limits";
 import { scoreRequestId, skipScore } from './wa-score-replies';
 import { notifyLowScore } from './admin-score-alert';
 import { dispatchAutoReply, logAutoReply } from "./wa-autoreply";
@@ -1725,7 +1725,7 @@ async function runWaWorkerLoop(): Promise<void> {
             bookings.manualPresenceVersion, NEW_CLIENT_PRIORITY, bookings.bookingSource,
           ),
           growthOrder(waMessages.messageType, specialists.trustedReviewsTotal),
-          sql`COALESCE(${waMessages.deadline}, '2099-01-01'::timestamp) ASC`,
+          fairDeadline(waMessages.messageType, specialists.trustedReviewsTotal, waMessages.deadline),
           asc(waMessages.id),
         )
         .limit(1);
