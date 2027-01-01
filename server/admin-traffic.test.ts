@@ -29,7 +29,7 @@ test('only app opens define unique browsers; split profile and booking traffic, 
       CREATE TABLE analytics_events(event_type text,anon_id text,user_agent text,metadata jsonb,specialist_id int,magic_link_id int,source text);
       INSERT INTO analytics_events VALUES
       ('app_open','a','Safari',NULL,NULL,NULL),('app_open','a','Safari',NULL,NULL,NULL),
-      ('login_view','b','Safari',NULL,NULL,NULL),('app_open','bot','Googlebot',NULL,NULL,NULL),
+      ('login_view','b','Safari',NULL,NULL,NULL),('app_open','bot','Googlebot',NULL,NULL,NULL),('app_open','lx','Mozilla/5.0 (X11; Linux x86_64) Chrome/143.0.7499.4',NULL,NULL,NULL),
       ('profile_view','c','Safari',NULL,1,NULL),('profile_view',NULL,'WhatsApp/2','{"trafficEntry":"website"}',1,NULL),
       ('profile_view','a','Safari','{"trafficEntry":"website"}',1,NULL),('profile_view',NULL,'Safari','{"trafficEntry":"review_link"}',1,NULL),
       ('booking_click',NULL,'Safari','{"trafficEntry":"review_link"}',1,NULL),('booking_click','a','Safari','{"trafficEntry":"website"}',1,NULL),

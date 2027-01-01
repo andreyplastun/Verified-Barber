@@ -1,7 +1,9 @@
 import { postReviewEvents } from "../shared/post-review";
 import { sql, type SQL } from 'drizzle-orm';
 
-export const botPattern = 'bot|crawl|spider|slurp|facebookexternalhit|meta-externalagent|meta-webindexer|headless|lighthouse|^whatsapp/|vkshare';
+// `x11; linux` = desktop Linux Chrome: real clients come from phones, while these
+// hits arrive with a fresh anon_id each time (headless/automated browsers).
+export const botPattern = 'bot|crawl|spider|slurp|facebookexternalhit|meta-externalagent|meta-webindexer|headless|lighthouse|^whatsapp/|vkshare|x11; linux';
 
 // `source` on booking_click is the destination channel, not how the visit began.
 // Older clicks/views have no entry marker. Never infer it from a shared user agent.
