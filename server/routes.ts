@@ -4207,7 +4207,7 @@ ${magicLink}`;
           const key = `${ip}:${specialistId}`;
           if (!claimVisitCounter.has(key) && claimVisitCounter.size >= CLAIM_VISIT_COUNTER_MAX_KEYS) {
             // Map is full for today — skip counting new keys to bound memory.
-            return res.json({ isClaimed, hasOwner: !!specialist.ownerUserId,suggestClaim: false, specialistId });
+            return res.json({ isClaimed, hasOwner: !!specialist.ownerUserId, fromSalon: !!(specialist.altegioStaffId || specialist.bookingStaffId), suggestClaim: false, specialistId });
           }
           const visits = (claimVisitCounter.get(key) || 0) + 1;
           claimVisitCounter.set(key, visits);
@@ -4221,6 +4221,9 @@ ${magicLink}`;
       res.json({
         isClaimed,
         hasOwner: !!specialist.ownerUserId,
+        // "Claim" only makes sense for profiles pulled from a connected salon.
+        // Self-registered specialists have no staff id and must never see it.
+        fromSalon: !!(specialist.altegioStaffId || specialist.bookingStaffId),
         suggestClaim,
         specialistId
       });

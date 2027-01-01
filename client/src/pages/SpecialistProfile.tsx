@@ -28,7 +28,7 @@ export default function SpecialistProfile() {
   const { toast } = useToast();
   const { data: specialist, isLoading } = useSpecialist(id, currentUser?.id);
 
-  const { data: claimStatus, isFetching: checkingClaim, isError: claimError } = useQuery<{ isClaimed: boolean; suggestClaim?: boolean; hasOwner?: boolean }>({
+  const { data: claimStatus, isFetching: checkingClaim, isError: claimError } = useQuery<{ isClaimed: boolean; suggestClaim?: boolean; hasOwner?: boolean; fromSalon?: boolean }>({
     queryKey: ['/api/specialists', id, 'claim-status', currentUser?.id ?? 'anon'],
     queryFn: async () => {
       // x-user-id lets the server skip counting logged-in visits toward the
@@ -51,9 +51,9 @@ export default function SpecialistProfile() {
   const countedProfile = useRef<number | null>(null);
   const dismissClaimModal = () => setOpenClaimId(null);
   const eligible = id > 0 && specialist?.id === id && !authLoading && !currentUser && !authUser &&
-    !checkingClaim && !claimError && claimStatus?.isClaimed === false && !claimStatus.hasOwner;
+    !checkingClaim && !claimError && claimStatus?.isClaimed === false && !claimStatus.hasOwner && claimStatus.fromSalon === true;
   const showClaimModal = eligible && openClaimId === id;
-  const showClaimButton = claimStatus && (!claimStatus.isClaimed || (claimStatus.hasOwner && currentUser?.specialistId!==id));
+  const showClaimButton = claimStatus && claimStatus.fromSalon === true && (!claimStatus.isClaimed || (claimStatus.hasOwner && currentUser?.specialistId!==id));
 
   useEffect(() => {
     if (!eligible) { setOpenClaimId(null); return; }

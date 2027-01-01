@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { sql } from 'drizzle-orm';
-import { seedLimits, withinSpecialistLimit, growthOrder, validWeeklyLimit } from './wa-specialist-limits';
+import { seedLimits, withinSpecialistLimit, growthOrder, fairDeadline, validWeeklyLimit } from './wa-specialist-limits';
 import { specialists, waMessages } from '@shared/schema';
 import { eq } from 'drizzle-orm';
 
@@ -92,6 +92,20 @@ test('weekly and Almaty daily cap at selection and dispatch; new profiles win th
     assert.deepEqual(await caps(), ['0', '10', '4']);
     assert.equal(await permitted(16), true);
     assert.equal(await permitted(31), true);
+    const shifted = async (type: string, reviews: number) =>
+      new Date(
+        (
+          await db.execute(
+            sql`SELECT ${fairDeadline(sql.raw(`'${type}'`), sql.raw(String(reviews)), sql.raw("'2026-12-30 00:00:00'::timestamp"))} AS d`,
+          )
+        ).rows[0].d as string,
+      ).getTime();
+    const base = new Date('2026-12-30T00:00:00Z').getTime();
+    const hour = 3600000;
+    assert.equal(await shifted('primary', 0) - base, 0);
+    assert.equal(await shifted('primary', 98) - base, 98 * hour);
+    assert.equal(await shifted('primary', 500) - base, 100 * hour);
+    assert.equal(await shifted('autoreply', 98) - base, 0);
   } finally {
     await pool.end();
     execFileSync('pg_ctl', ['-D', data, 'stop', '-m', 'immediate'], { stdio: 'ignore' });
