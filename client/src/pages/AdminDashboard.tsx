@@ -1,3 +1,4 @@
+import { whatsappDigits } from "@shared/whatsapp-link";
 import { LowScoreAlerts } from "@/components/admin/LowScoreAlerts";
 import { useState, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -1969,7 +1970,7 @@ export default function AdminDashboard() {
                 onClick={() => {
                   const booking = bookings.find(b => b.id === whatsappDialog.bookingId);
                   if (booking?.customerPhone) {
-                    const phone = booking.customerPhone.replace(/\D/g, '');
+                    const phone = whatsappDigits(booking.customerPhone);
                     const encodedText = encodeURIComponent(whatsappDialog.whatsappText);
                     window.open(`https://wa.me/${phone}?text=${encodedText}`, '_blank');
                   }
