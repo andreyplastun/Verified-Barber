@@ -2,7 +2,7 @@ import { recordCloudOptOut, dispatchOptOutConfirmation } from './wa-opt-out-conf
 import { isOptOutMessage } from "./wa-opt-out";
 export { isOptOutMessage } from "./wa-opt-out";
 import { claimDueCloudReply, replyWindowOpen, usesOutboundSlot } from './wa-cloud-reply-policy';
-import { cloud, waProvider, CloudError, releaseCloudClaim, skipUnsupported } from './wa-cloud';
+import { cloud, waProvider, CloudError, releaseCloudClaim, skipUnsupported, isCloudPause } from './wa-cloud';
 import { isKazakhName, isNonDeclinable, toDative } from './wa-language';
 export { toDative } from './wa-language';
 import { ensureSpecialistLimits, withinSpecialistLimit, growthOrder, fairDeadline } from "./wa-specialist-limits";
@@ -2125,12 +2125,39 @@ async function runWaWorkerLoop(): Promise<void> {
 export async function processWaQueue(): Promise<void> {
 }
 
+// Builds the Cloud API template for a specialist reminder from fresh data, so the
+// message never claims something that is no longer true. Null = nothing to say now.
+async function cloudReminderPayload(specialistId: number, reminderType: string) {
+  const { rows: [row] } = await db.execute(sql`
+    SELECT s.name,
+      COALESCE(s.trusted_reviews_total, 0)::int AS reviews,
+      (SELECT COUNT(*)::int FROM bookings b
+        WHERE b.specialist_id = s.id AND b.booking_source = 'specialist_manual'
+          AND b.status NOT IN ('completed', 'cancelled')
+          AND b.visit_confirmation_status IS NULL
+          AND b.appointment_time < now()) AS uncompleted
+    FROM specialists s WHERE s.id = ${specialistId}
+  `) as any;
+  if (!row) return null;
+  const firstName = String(row.name || '').trim().split(/\s+/)[0] || 'коллега';
+  if (reminderType === 'no_reviews' && Number(row.reviews) === 0) {
+    return { type: 'specialist_reminder' as const, template: 'specialist_no_reviews_v2' as const, params: [firstName] };
+  }
+  if (reminderType === 'uncompleted_visits' && Number(row.uncompleted) > 0) {
+    return { type: 'specialist_reminder' as const, template: 'specialist_finish_visit_v2' as const, params: [firstName, String(row.uncompleted)] };
+  }
+  return null;
+}
+
 async function tryDispatchSpecialistReminder(params: {
   ordinaryLimit: number;
   priorityLimit: number;
   hardLimit: number;
 }, approvalsOnly = false): Promise<"sent" | "none" | "preempted"> {
-  if (waProvider() !== 'assistbot' || !isSpecialistReminderWindowOpen()) return "none";
+  const provider = waProvider();
+  if ((provider !== 'assistbot' && provider !== 'cloud') || !isSpecialistReminderWindowOpen()) return "none";
+  // On Cloud API only approved templates can be sent to specialists.
+  const cloudTemplateTypes = provider === 'cloud';
 
   let channelUsage = await getWaDailyUsage();
   const channelBudget = evaluateDispatchBudget(false, {
@@ -2154,6 +2181,9 @@ async function tryDispatchSpecialistReminder(params: {
       approvalsOnly
         ? eq(specialistReminders.reminderType, "claim_approved")
         : sql`${specialistReminders.reminderType} <> 'claim_approved'`,
+      cloudTemplateTypes
+        ? sql`${specialistReminders.reminderType} IN ('no_reviews', 'uncompleted_visits')`
+        : sql`TRUE`,
       sql`${specialistReminders.scheduledAt} <= NOW()`,
       sql`${specialistReminders.messageText} ~ '\\S'`,
     ))
@@ -2203,7 +2233,7 @@ async function tryDispatchSpecialistReminder(params: {
       console.log(`[WA_PREEMPT] specialist_reminder=${reminder.id} yielding rate-limit wait to ready client message`);
       return "preempted";
     }
-    if (waProvider() !== 'assistbot' || !isSpecialistReminderWindowOpen()) return "none";
+    if (waProvider() !== provider || !isSpecialistReminderWindowOpen()) return "none";
   }
 
   channelUsage = await getWaDailyUsage();
@@ -2240,6 +2270,28 @@ async function tryDispatchSpecialistReminder(params: {
     // the link is consumed while this dispatcher was waiting for channel space.
     if (claimed.reminderType === 'claim_approved' && !await verifiedApprovalReady(claimed.id)) {
       await finishSpecialistReminder(claimed.id,'skipped',{skipReason:'obsolete_claim'});return 'none';
+    }
+    if (provider === 'cloud') {
+      const payload = await cloudReminderPayload(claimed.specialistId, claimed.reminderType);
+      if (!payload) {
+        await finishSpecialistReminder(claimed.id, 'skipped', { skipReason: 'obsolete_reminder' });
+        return 'none';
+      }
+      try {
+        const result = await cloud.send(claimed.phone, payload);
+        await finishSpecialistReminder(claimed.id, 'sent', { assistbotMessageId: result.id });
+        console.log(`[WA_PROCESSOR] Sent cloud specialist_reminder=${claimed.id} specialist=${claimed.specialistId} type=${claimed.reminderType} template=${payload.template}`);
+        return 'sent';
+      } catch (error) {
+        if (isCloudPause(error)) {
+          // Credential/pause problem is not a delivery attempt: put it back.
+          await db.update(specialistReminders)
+            .set({ status: 'queued', sendingStartedAt: null } as any)
+            .where(eq(specialistReminders.id, claimed.id));
+          return 'none';
+        }
+        throw error;
+      }
     }
     const assistbotMessageId = await sendViaAssistBot(
       claimed.phone,
